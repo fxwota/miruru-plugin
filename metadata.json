@@ -1,0 +1,5 @@
+{
+  "name": "Miruru OTA Plugin Workbench",
+  "description": "Local OTA artifact server, manifest verifier, and interactive HostBridgeV1 sandbox for Miruru anime plugins.",
+  "requestFramePermissions": []
+}

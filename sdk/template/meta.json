@@ -1,20 +1,28 @@
 {
-  "id": "template",
-  "name": "Template Provider",
-  "description": "Starter Miruru OTA plugin template implementing PluginApiV1.",
+  "id": "example-provider",
+  "name": "Example Provider",
+  "description": "Starter template for authoring a Miruru Plugin API v2 anime provider.",
   "version": "1.0.0",
-  "author": "your-handle",
+  "author": "YourName",
+  "homepage": "https://example.invalid",
   "transport": "https",
-  "priority": 10,
+  "priority": 50,
   "enabled": false,
   "hasSettings": true,
-  "supportedCategories": ["sub", "dub"],
+  "healthTier": "verified",
+  "supportedCategories": ["sub"],
   "contentLanguage": ["en", "ja"],
+  "extractors": [],
   "capabilities": {
+    "supportsCatalog": false,
     "supportsSearch": true,
+    "supportsIdentityResolve": true,
     "supportsEpisodes": true,
     "supportsStreams": true,
+    "supportsProgressiveStreams": true,
     "supportsSubtitles": false,
-    "supportsSkipTimes": false
+    "supportsAssSubtitles": false,
+    "supportsSkipMarkers": false,
+    "requiresWebView": false
   }
 }

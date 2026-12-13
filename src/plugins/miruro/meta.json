@@ -1,20 +1,28 @@
 {
   "id": "miruro",
   "name": "Miruro",
-  "description": "Miruro multi-origin anime provider with XOR+GZIP binary codec, server priority ranking, cross-provider soft subtitles, and skip markers.",
-  "version": "1.1.0",
-  "author": "rawsilex",
+  "description": "Multi-upstream anime aggregator (Icarus, Anikoto, KickAssAnime, Aniwaves) with HTTP/2, XOR+GZIP decoding, .ass subtitles, and Android WebView Cloudflare solver.",
+  "version": "2.0.0",
+  "author": "Miruru",
+  "homepage": "https://www.miruro.cx",
   "transport": "http2",
-  "priority": 100,
+  "priority": 90,
   "enabled": true,
   "hasSettings": true,
-  "supportedCategories": ["sub", "dub", "raw"],
+  "healthTier": "residential_only",
+  "supportedCategories": ["sub", "dub"],
   "contentLanguage": ["en", "ja"],
+  "extractors": [],
   "capabilities": {
+    "supportsCatalog": false,
     "supportsSearch": true,
+    "supportsIdentityResolve": true,
     "supportsEpisodes": true,
     "supportsStreams": true,
+    "supportsProgressiveStreams": true,
     "supportsSubtitles": true,
-    "supportsSkipTimes": true
+    "supportsAssSubtitles": true,
+    "supportsSkipMarkers": true,
+    "requiresWebView": true
   }
 }

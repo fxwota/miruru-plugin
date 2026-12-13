@@ -1,0 +1,28 @@
+{
+  "id": "animegg",
+  "name": "AnimeGG",
+  "description": "Reliable SUB & DUB direct multi-quality MP4 provider powered by VidCache (360p-1080p).",
+  "version": "2.0.0",
+  "author": "Miruru",
+  "homepage": "https://www.animegg.org",
+  "transport": "https",
+  "priority": 75,
+  "enabled": true,
+  "hasSettings": true,
+  "healthTier": "verified",
+  "supportedCategories": ["sub", "dub"],
+  "contentLanguage": ["en", "ja"],
+  "extractors": ["vidcache"],
+  "capabilities": {
+    "supportsCatalog": false,
+    "supportsSearch": true,
+    "supportsIdentityResolve": true,
+    "supportsEpisodes": true,
+    "supportsStreams": true,
+    "supportsProgressiveStreams": true,
+    "supportsSubtitles": false,
+    "supportsAssSubtitles": false,
+    "supportsSkipMarkers": false,
+    "requiresWebView": false
+  }
+}

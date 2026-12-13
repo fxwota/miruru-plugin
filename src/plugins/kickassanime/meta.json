@@ -1,0 +1,28 @@
+{
+  "id": "kickassanime",
+  "name": "KickAssAnime",
+  "description": "Pure JSON anime API backed by Krussdomi multi-audio 1080p HLS streams and 9+ soft VTT subtitle languages.",
+  "version": "2.0.0",
+  "author": "Miruru",
+  "homepage": "https://kaa.lt",
+  "transport": "https",
+  "priority": 95,
+  "enabled": true,
+  "hasSettings": true,
+  "healthTier": "verified",
+  "supportedCategories": ["sub", "dub"],
+  "contentLanguage": ["en", "ja", "de", "es", "fr", "it", "pt", "ar", "ru"],
+  "extractors": ["krussdomi"],
+  "capabilities": {
+    "supportsCatalog": true,
+    "supportsSearch": true,
+    "supportsIdentityResolve": true,
+    "supportsEpisodes": true,
+    "supportsStreams": true,
+    "supportsProgressiveStreams": true,
+    "supportsSubtitles": true,
+    "supportsAssSubtitles": false,
+    "supportsSkipMarkers": false,
+    "requiresWebView": false
+  }
+}

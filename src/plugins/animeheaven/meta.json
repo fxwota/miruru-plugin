@@ -1,0 +1,28 @@
+{
+  "id": "animeheaven",
+  "name": "AnimeHeaven",
+  "description": "Lightweight, ultra-fast direct MP4 anime provider with decoy-filtered multi-mirror resolution.",
+  "version": "2.0.0",
+  "author": "Miruru",
+  "homepage": "https://animeheaven.me",
+  "transport": "https",
+  "priority": 80,
+  "enabled": true,
+  "hasSettings": true,
+  "healthTier": "verified",
+  "supportedCategories": ["sub"],
+  "contentLanguage": ["en", "ja"],
+  "extractors": [],
+  "capabilities": {
+    "supportsCatalog": true,
+    "supportsSearch": true,
+    "supportsIdentityResolve": true,
+    "supportsEpisodes": true,
+    "supportsStreams": true,
+    "supportsProgressiveStreams": true,
+    "supportsSubtitles": false,
+    "supportsAssSubtitles": false,
+    "supportsSkipMarkers": false,
+    "requiresWebView": false
+  }
+}

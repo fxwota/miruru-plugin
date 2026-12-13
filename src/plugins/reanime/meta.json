@@ -1,0 +1,28 @@
+{
+  "id": "reanime",
+  "name": "Reanime",
+  "description": "SvelteKit AniList-native anime provider with styled .ass fansub subtitles, chapters, and FlixCloud extraction.",
+  "version": "2.0.0",
+  "author": "Miruru",
+  "homepage": "https://reanime.bz",
+  "transport": "https",
+  "priority": 70,
+  "enabled": true,
+  "hasSettings": true,
+  "healthTier": "degraded",
+  "supportedCategories": ["sub", "dub"],
+  "contentLanguage": ["en", "ja"],
+  "extractors": ["flixcloud"],
+  "capabilities": {
+    "supportsCatalog": true,
+    "supportsSearch": true,
+    "supportsIdentityResolve": true,
+    "supportsEpisodes": true,
+    "supportsStreams": true,
+    "supportsProgressiveStreams": true,
+    "supportsSubtitles": true,
+    "supportsAssSubtitles": true,
+    "supportsSkipMarkers": true,
+    "requiresWebView": false
+  }
+}
