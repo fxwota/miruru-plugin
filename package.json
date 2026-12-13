@@ -1,0 +1,22 @@
+{
+  "name": "miruru-plugin",
+  "version": "1.0.0",
+  "description": "OTA plugin repository for the Miruru Android anime app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/sdk-contract.test.mjs tests/providers.test.mjs",
+    "test:live": "LIVE_TESTS=1 node --test tests/providers.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "verify": "npm run typecheck && npm run build && npm test"
+  },
+  "devDependencies": {
+    "cheerio": "^1.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

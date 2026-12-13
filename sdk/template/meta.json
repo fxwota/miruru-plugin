@@ -1,0 +1,13 @@
+{
+  "id": "template",
+  "name": "Template Provider",
+  "description": "Starter Miruru OTA plugin template implementing PluginApiV1.",
+  "version": "1.0.0",
+  "author": "your-handle",
+  "transport": "https",
+  "priority": 10,
+  "enabled": false,
+  "hasSettings": true,
+  "supportedCategories": ["sub", "dub"],
+  "contentLanguage": ["en", "ja"]
+}

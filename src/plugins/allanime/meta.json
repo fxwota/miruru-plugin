@@ -1,0 +1,13 @@
+{
+  "id": "allanime",
+  "name": "AllAnime",
+  "description": "AllAnime GraphQL/JSON anime provider supporting SUB/DUB search, episode metadata, XOR-56 source decoding, and clock.json stream resolution.",
+  "version": "1.0.0",
+  "author": "rawsilex",
+  "transport": "https",
+  "priority": 50,
+  "enabled": true,
+  "hasSettings": true,
+  "supportedCategories": ["sub", "dub", "raw"],
+  "contentLanguage": ["en", "ja"]
+}

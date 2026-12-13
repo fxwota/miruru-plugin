@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "minHostApi": 1,
+  "metadataConfig": {
+    "primaryMetadataSource": "anilist",
+    "anilistGraphqlUrl": "https://graphql.anilist.co",
+    "anizipBaseUrl": "https://api.ani.zip",
+    "aniskipBaseUrl": "https://api.aniskip.com/v2"
+  },
+  "plugins": [
+    {
+      "id": "miruro",
+      "name": "Miruro",
+      "description": "Miruro multi-origin anime provider with XOR+GZIP binary codec, server priority ranking, cross-provider soft subtitles, and skip markers.",
+      "version": "1.0.0",
+      "author": "rawsilex",
+      "transport": "http2",
+      "priority": 100,
+      "enabled": true,
+      "hasSettings": true,
+      "supportedCategories": [
+        "sub",
+        "dub",
+        "raw"
+      ],
+      "contentLanguage": [
+        "en",
+        "ja"
+      ],
+      "sha256": "64b3c3d5b6c88dc7720a48bf7f496dcedc6bbbf6f45567565e9300f77d1e079c",
+      "sizeBytes": 14804,
+      "bundlePath": "dist/miruro.mjs",
+      "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/miruro.mjs",
+      "mirrors": [
+        "https://cdn.jsdelivr.net/gh/rawsilex/miruru-plugin@main/dist/miruro.mjs"
+      ]
+    },
+    {
+      "id": "allanime",
+      "name": "AllAnime",
+      "description": "AllAnime GraphQL/JSON anime provider supporting SUB/DUB search, episode metadata, XOR-56 source decoding, and clock.json stream resolution.",
+      "version": "1.0.0",
+      "author": "rawsilex",
+      "transport": "https",
+      "priority": 50,
+      "enabled": true,
+      "hasSettings": true,
+      "supportedCategories": [
+        "sub",
+        "dub",
+        "raw"
+      ],
+      "contentLanguage": [
+        "en",
+        "ja"
+      ],
+      "sha256": "44993e0b3d02615d6d4f933e0ea691a60b156ce8661a0055718246ec99c8fb31",
+      "sizeBytes": 10517,
+      "bundlePath": "dist/allanime.mjs",
+      "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/allanime.mjs",
+      "mirrors": [
+        "https://cdn.jsdelivr.net/gh/rawsilex/miruru-plugin@main/dist/allanime.mjs"
+      ]
+    }
+  ]
+}
