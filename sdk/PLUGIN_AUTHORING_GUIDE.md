@@ -11,7 +11,7 @@ cp -R sdk/template src/plugins/myprovider
 ```
 
 Replace `"template"` with `"myprovider"` in:
-- `src/plugins/myprovider/meta.json` (`"id": "myprovider"` MUST match the directory name)
+- `src/plugins/myprovider/meta.json` (`"id": "myprovider"` MUST match the directory name, and declare boolean `capabilities`: `supportsSearch`, `supportsEpisodes`, `supportsStreams`, `supportsSubtitles`, `supportsSkipTimes`)
 - `src/plugins/myprovider/index.ts` (`id: "myprovider"`) — and update the relative template imports from `"../plugin-api"` to `"../../../sdk/plugin-api"` and `"../../src/shared/host"` to `"../../shared/host"`
 - `src/plugins/myprovider/CHANGELOG.md`
 
@@ -48,10 +48,10 @@ Your `src/plugins/<id>/index.ts` must export the `PluginApiV1` object as both `d
 
 Encode whatever `getStreams` needs inside `EpisodeItem.id` (for example `"<animeId>::<episodeNumber>"`) so `getStreams(episodeId, category, settings)` is stateless across calls.
 
-### Headers & Subtitles
+### Headers, HLS Variants & Subtitles
 
 - Attach required upstream playback headers (`Referer`, `Origin`, `User-Agent`) directly on each `StreamSource.headers` and `SubtitleTrack.headers` object.
-- Use `createSubtitleCollector()` from `src/shared/subtitles.ts` to normalize ISO-639-1 codes, clean noisy labels, detect `.ass`/`.ssa`/`.vtt`/`.srt`, and deduplicate cross-provider subtitle tracks.
+- Use `src/shared/extractors.ts` helpers (`parseHlsMasterPlaylist`, `titleMatcher`, `subtitleDeduplicator`, `streamSorter`) to parse `#EXT-X-STREAM-INF` qualities, score anime matches (AniList/MAL IDs, Roman numerals, season/part markers), deduplicate `.ass`/`.ssa`/`.vtt`/`.srt` tracks, and rank streams consistently.
 
 ## 5. Versioning & Changelog Policy
 

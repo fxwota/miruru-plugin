@@ -75,6 +75,8 @@ export interface SearchContext {
   limit?: number;
   season?: string;
   year?: number;
+  anilistId?: number;
+  malId?: number;
   settings?: Record<string, unknown>;
 }
 
@@ -179,6 +181,14 @@ export interface PluginApiV1 {
   onSettings(): PluginSettingField[];
 }
 
+export interface PluginCapabilities {
+  supportsSearch: boolean;
+  supportsEpisodes: boolean;
+  supportsStreams: boolean;
+  supportsSubtitles: boolean;
+  supportsSkipTimes: boolean;
+}
+
 export interface PluginMeta {
   id: string;
   name: string;
@@ -191,6 +201,7 @@ export interface PluginMeta {
   hasSettings: boolean;
   supportedCategories: Array<Exclude<PlayCategory, "all">>;
   contentLanguage: string[];
+  capabilities: PluginCapabilities;
 }
 
 export interface RootManifestV1 {

@@ -9,5 +9,12 @@
   "enabled": false,
   "hasSettings": true,
   "supportedCategories": ["sub", "dub"],
-  "contentLanguage": ["en", "ja"]
+  "contentLanguage": ["en", "ja"],
+  "capabilities": {
+    "supportsSearch": true,
+    "supportsEpisodes": true,
+    "supportsStreams": true,
+    "supportsSubtitles": false,
+    "supportsSkipTimes": false
+  }
 }

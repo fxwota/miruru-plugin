@@ -26,6 +26,28 @@ const ALLOWED_KAC_SECTIONS = new Set([
   "Security",
 ]);
 
+const REQUIRED_CAPABILITY_KEYS = [
+  "supportsSearch",
+  "supportsEpisodes",
+  "supportsStreams",
+  "supportsSubtitles",
+  "supportsSkipTimes",
+];
+
+function normalizeCapabilities(raw, pluginId) {
+  if (!raw || typeof raw !== "object") {
+    throw new Error(`Plugin "${pluginId}" meta.json missing capabilities object`);
+  }
+  const out = {};
+  for (const key of REQUIRED_CAPABILITY_KEYS) {
+    if (typeof raw[key] !== "boolean") {
+      throw new Error(`Plugin "${pluginId}" meta.capabilities.${key} must be boolean`);
+    }
+    out[key] = raw[key];
+  }
+  return out;
+}
+
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -124,6 +146,7 @@ export function discoverPlugins() {
     if (typeof meta.priority !== "number" || !Number.isFinite(meta.priority)) {
       throw new Error(`Plugin "${id}" meta.priority must be a finite number`);
     }
+    meta.capabilities = normalizeCapabilities(meta.capabilities, id);
 
     validateKeepAChangelog(path.join(dir, "CHANGELOG.md"), meta.version, `plugin:${id}`);
     plugins.push({ id, dir, entryFile, meta });
@@ -187,6 +210,7 @@ function buildManifest(builtPlugins) {
         hasSettings: Boolean(plugin.meta.hasSettings),
         supportedCategories: plugin.meta.supportedCategories || ["sub", "dub"],
         contentLanguage: plugin.meta.contentLanguage || ["en", "ja"],
+        capabilities: plugin.meta.capabilities,
         sha256,
         sizeBytes,
         bundlePath,
