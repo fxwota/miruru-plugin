@@ -9,9 +9,14 @@ import type {
   StreamResult,
   StreamSource,
 } from "../../../sdk/plugin-api";
+import {
+  parseHlsMasterPlaylist,
+  streamSorter,
+  titleMatcher,
+} from "../../shared/extractors";
 import { BROWSER_USER_AGENT, getHost, readSettings } from "../../shared/host";
 import { normalizeQuality } from "../../shared/streams";
-import { createSubtitleCollector } from "../../shared/subtitles";
+import { createSubtitleCollector, type SubtitleCollector } from "../../shared/subtitles";
 
 const DEFAULT_SETTINGS = {
   apiUrl: "https://api.allanime.day/api",
@@ -19,11 +24,12 @@ const DEFAULT_SETTINGS = {
   referer: "https://allmanga.to",
   allowAdult: false,
   preferHighQuality: true,
+  parseHlsVariants: true,
   preferredSubLang: "en",
 };
 
 export const id = "allanime";
-export const version = "1.0.0";
+export const version = "1.1.0";
 
 const SEARCH_GQL = `query ($search: SearchInput, $limit: Int, $page: Int, $translationType: VaildTranslationTypeEnumType, $countryOrigin: VaildCountryOriginEnumType) {
   shows(search: $search, limit: $limit, page: $page, translationType: $translationType, countryOrigin: $countryOrigin) {
@@ -50,6 +56,9 @@ const SHOW_GQL = `query ($id: String!) {
     name
     englishName
     nativeName
+    type
+    status
+    availableEpisodes
     availableEpisodesDetail
     episodeCount
   }
@@ -128,12 +137,13 @@ async function queryGraphQL<T>(
   apiUrl: string,
   referer: string,
   query: string,
-  variables: Record<string, unknown>
+  variables: Record<string, unknown>,
+  timeoutMs = 5500
 ): Promise<T> {
   const host = getHost();
   const res = await host.fetchText(apiUrl, {
     method: "POST",
-    timeoutMs: 8000,
+    timeoutMs,
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
@@ -211,6 +221,161 @@ function qualityScore(quality: string): number {
   return 0;
 }
 
+function computeRankScore(
+  format: StreamFormat,
+  quality: string,
+  translationType: "sub" | "dub" | "raw",
+  preferHighQuality: boolean
+): number {
+  const fmtBase = format === "hls" ? 0 : format === "mp4" ? 120 : 250;
+  const trackBias = translationType === "dub" ? 10 : translationType === "raw" ? 30 : 0;
+  const qVal = qualityScore(quality);
+  const qBias = preferHighQuality ? -Math.round(qVal / 10) : Math.round(qVal / 10);
+  return fmtBase + trackBias + qBias;
+}
+
+async function expandHlsVariants(
+  baseSource: StreamSource,
+  translationType: "sub" | "dub" | "raw",
+  preferHighQuality: boolean
+): Promise<StreamSource[]> {
+  if (baseSource.format !== "hls") return [baseSource];
+  const host = getHost();
+  try {
+    const res = await host.fetchText(baseSource.url, {
+      method: "GET",
+      timeoutMs: 2500,
+      headers: baseSource.headers,
+    });
+    if (!res.ok) return [baseSource];
+    const variants = parseHlsMasterPlaylist(res.body, baseSource.url);
+    if (variants.length === 0) return [baseSource];
+
+    return variants.map((variant) => ({
+      ...baseSource,
+      url: variant.url,
+      quality: variant.quality,
+      rankScore: computeRankScore("hls", variant.quality, translationType, preferHighQuality),
+    }));
+  } catch {
+    return [baseSource];
+  }
+}
+
+async function resolveSourceEntry(
+  entry: RawAllAnimeSourceUrl,
+  translationType: "sub" | "dub" | "raw",
+  settings: typeof DEFAULT_SETTINGS,
+  subCollector: SubtitleCollector
+): Promise<StreamSource[]> {
+  const host = getHost();
+  const decoded = decodeAllAnimeSourceUrl(entry.sourceUrl ?? "");
+  if (!decoded) return [];
+
+  const serverName = entry.sourceName?.trim() || "AllAnime";
+  const baseHeaders: Record<string, string> = {
+    "User-Agent": BROWSER_USER_AGENT,
+    Referer: settings.referer,
+  };
+
+  if (decoded.startsWith("/") || decoded.includes("clock.json")) {
+    const clockUrl = decoded.startsWith("/")
+      ? `${settings.clockBaseUrl.replace(/\/+$/, "")}${decoded}`
+      : decoded;
+
+    const clockRes = await host.fetchText(clockUrl, {
+      method: "GET",
+      timeoutMs: 3500,
+      headers: baseHeaders,
+    });
+    if (!clockRes.ok) return [];
+
+    const clockJson = JSON.parse(clockRes.body) as RawClockResponse;
+    for (const sub of clockJson.subtitles ?? []) {
+      const subUrl = sub.url ?? sub.src;
+      if (!subUrl) continue;
+      subCollector.add({
+        url: subUrl,
+        language: sub.lang,
+        label: sub.label,
+        format: sub.format,
+        isDefault: sub.default,
+        provider: serverName,
+        audio: translationType,
+        headers: baseHeaders,
+      });
+    }
+
+    const rawSources: StreamSource[] = [];
+    for (const link of clockJson.links ?? []) {
+      const url = link.link?.trim();
+      if (!url) continue;
+      const format = detectFormat(url, link);
+      if (!format) continue;
+
+      const quality = normalizeQuality(link.resolutionStr, null);
+      rawSources.push({
+        url,
+        format,
+        quality,
+        provider: id,
+        providerAlias: "AllAnime",
+        server: serverName,
+        category: translationType,
+        subType: translationType === "dub" ? "dub" : translationType === "raw" ? "raw" : "soft",
+        headers: {
+          ...baseHeaders,
+          ...(link.headers ?? {}),
+        },
+        rankScore: computeRankScore(
+          format,
+          quality,
+          translationType,
+          Boolean(settings.preferHighQuality)
+        ),
+      });
+    }
+
+    if (!settings.parseHlsVariants) return rawSources;
+    const expanded = await Promise.all(
+      rawSources.map((src) =>
+        src.format === "hls" && src.quality === "auto"
+          ? expandHlsVariants(src, translationType, Boolean(settings.preferHighQuality))
+          : Promise.resolve([src])
+      )
+    );
+    return expanded.flat();
+  }
+
+  if (/^https?:\/\//i.test(decoded) && isDirectMediaUrl(decoded)) {
+    const format = detectFormat(decoded);
+    if (!format) return [];
+    const baseSource: StreamSource = {
+      url: decoded,
+      format,
+      quality: "auto",
+      provider: id,
+      providerAlias: "AllAnime",
+      server: serverName,
+      category: translationType,
+      subType: translationType === "dub" ? "dub" : translationType === "raw" ? "raw" : "soft",
+      headers: baseHeaders,
+      rankScore: computeRankScore(
+        format,
+        "auto",
+        translationType,
+        Boolean(settings.preferHighQuality)
+      ),
+    };
+    if (settings.parseHlsVariants && format === "hls") {
+      return expandHlsVariants(baseSource, translationType, Boolean(settings.preferHighQuality));
+    }
+    return [baseSource];
+  }
+
+  return [];
+}
+
 export async function search(ctx: SearchContext): Promise<AnimeSummary[]> {
   const query = String(ctx?.query ?? "").trim();
   if (!query) return [];
@@ -234,7 +399,25 @@ export async function search(ctx: SearchContext): Promise<AnimeSummary[]> {
   );
 
   const edges = data.shows?.edges ?? [];
-  return edges.map((show): AnimeSummary => {
+  const ranked = edges.map((show, idx) => ({
+    show,
+    idx,
+    matchScore: titleMatcher(
+      query,
+      {
+        english: show.englishName,
+        romaji: show.name,
+        native: show.nativeName,
+        year: show.season?.year ?? null,
+        popularity: show.score ? show.score * 1000 : 0,
+      },
+      { targetYear: ctx.year ?? null }
+    ),
+  }));
+
+  ranked.sort((a, b) => b.matchScore - a.matchScore || a.idx - b.idx);
+
+  return ranked.map(({ show }): AnimeSummary => {
     const epCountNum =
       typeof show.episodeCount === "number"
         ? show.episodeCount
@@ -275,16 +458,30 @@ export async function getEpisodes(
     { id: showId }
   );
 
-  const detail = showData.show?.availableEpisodesDetail;
+  const show = showData.show;
+  if (!show) return [];
+
+  const detail = show.availableEpisodesDetail;
   const subSet = new Set(detail?.sub ?? []);
   const dubSet = new Set(detail?.dub ?? []);
-  const allEpStrings = Array.from(new Set([...subSet, ...dubSet, ...(detail?.raw ?? [])]));
+  const rawSet = new Set(detail?.raw ?? []);
+  let allEpStrings = Array.from(new Set([...subSet, ...dubSet, ...rawSet]));
+
+  // Movie / special single-entry fallback when AllAnime stores only episode "0" or empty detail
+  const isMovie = String(show.type ?? "").trim().toLowerCase() === "movie";
+  if (allEpStrings.length === 0 && isMovie) {
+    allEpStrings = ["1"];
+    if ((show.availableEpisodes?.sub ?? 0) > 0) subSet.add("1");
+    if ((show.availableEpisodes?.dub ?? 0) > 0) dubSet.add("1");
+  }
   if (allEpStrings.length === 0) return [];
 
   const numericEps = allEpStrings
     .map((s) => ({ raw: s, num: Number(s) }))
     .filter((x) => Number.isFinite(x.num))
     .sort((a, b) => a.num - b.num);
+
+  if (numericEps.length === 0) return [];
 
   const minEp = numericEps[0]?.num ?? 1;
   const maxEp = numericEps[numericEps.length - 1]?.num ?? minEp;
@@ -299,7 +496,8 @@ export async function getEpisodes(
         showId,
         episodeNumStart: minEp,
         episodeNumEnd: Math.min(maxEp, minEp + 100),
-      }
+      },
+      3500
     );
     for (const info of infoData.episodeInfos ?? []) {
       if (typeof info.episodeIdNum === "number") {
@@ -316,7 +514,7 @@ export async function getEpisodes(
     return {
       id: `${showId}::${raw}`,
       number: num,
-      title: info?.notes ?? null,
+      title: info?.notes ?? (isMovie ? show.englishName ?? show.name ?? "Movie" : null),
       thumbnail: normalizeThumbnail(info?.thumbnails?.[0]),
       airDate: info?.uploadDates?.sub ?? info?.uploadDates?.dub ?? null,
       durationSeconds: typeof duration === "number" ? Math.round(duration) : null,
@@ -342,121 +540,56 @@ export async function getStreams(
     category === "all" ? ["sub", "dub"] : [category];
 
   const subCollector = createSubtitleCollector(String(settings.preferredSubLang || "en"));
-  const sources: StreamSource[] = [];
-  const seenUrls = new Set<string>();
 
-  for (const translationType of categories) {
-    let sourceUrls: RawAllAnimeSourceUrl[] = [];
-    try {
+  // Query SUB and DUB episode GraphQL payloads concurrently
+  const categoryResults = await Promise.allSettled(
+    categories.map(async (translationType) => {
       const epData = await queryGraphQL<{
         episode?: { sourceUrls?: RawAllAnimeSourceUrl[] } | null;
-      }>(settings.apiUrl, settings.referer, EPISODE_STREAMS_GQL, {
-        showId: parsed.showId,
+      }>(
+        settings.apiUrl,
+        settings.referer,
+        EPISODE_STREAMS_GQL,
+        {
+          showId: parsed.showId,
+          translationType,
+          episodeString: parsed.episodeString,
+        },
+        4500
+      );
+      return {
         translationType,
-        episodeString: parsed.episodeString,
-      });
-      sourceUrls = epData.episode?.sourceUrls ?? [];
-    } catch (err) {
-      host.log("warn", `[allanime] episode query failed for ${translationType}`, {
-        error: err instanceof Error ? err.message : String(err),
+        sourceUrls: epData.episode?.sourceUrls ?? [],
+      };
+    })
+  );
+
+  const resolveTasks: Array<Promise<StreamSource[]>> = [];
+  for (const res of categoryResults) {
+    if (res.status !== "fulfilled") {
+      host.log("warn", "[allanime] episode query failed", {
+        error: res.reason instanceof Error ? res.reason.message : String(res.reason),
       });
       continue;
     }
-
-    for (const entry of sourceUrls) {
-      const decoded = decodeAllAnimeSourceUrl(entry.sourceUrl ?? "");
-      if (!decoded) continue;
-
-      const serverName = entry.sourceName?.trim() || "AllAnime";
-      const baseHeaders: Record<string, string> = {
-        "User-Agent": BROWSER_USER_AGENT,
-        Referer: settings.referer,
-      };
-
-      if (decoded.startsWith("/") || decoded.includes("clock.json")) {
-        const clockUrl = decoded.startsWith("/")
-          ? `${settings.clockBaseUrl.replace(/\/+$/, "")}${decoded}`
-          : decoded;
-        try {
-          const clockRes = await host.fetchText(clockUrl, {
-            method: "GET",
-            timeoutMs: 6000,
-            headers: baseHeaders,
-          });
-          if (!clockRes.ok) continue;
-          const clockJson = JSON.parse(clockRes.body) as RawClockResponse;
-
-          for (const sub of clockJson.subtitles ?? []) {
-            const subUrl = sub.url ?? sub.src;
-            if (!subUrl) continue;
-            subCollector.add({
-              url: subUrl,
-              language: sub.lang,
-              label: sub.label,
-              format: sub.format,
-              isDefault: sub.default,
-              provider: serverName,
-              audio: translationType,
-              headers: baseHeaders,
-            });
-          }
-
-          for (const link of clockJson.links ?? []) {
-            const url = link.link?.trim();
-            if (!url || seenUrls.has(url)) continue;
-            const format = detectFormat(url, link);
-            if (!format) continue;
-            seenUrls.add(url);
-
-            const quality = normalizeQuality(link.resolutionStr, null);
-            const qScore = qualityScore(quality);
-            const rankScore =
-              (format === "hls" ? 0 : 100) +
-              (settings.preferHighQuality ? -Math.round(qScore / 10) : Math.round(qScore / 10));
-
-            sources.push({
-              url,
-              format,
-              quality,
-              provider: id,
-              providerAlias: "AllAnime",
-              server: serverName,
-              category: translationType,
-              subType: translationType === "dub" ? "dub" : translationType === "raw" ? "raw" : "soft",
-              headers: {
-                ...baseHeaders,
-                ...(link.headers ?? {}),
-              },
-              rankScore,
-            });
-          }
-        } catch {
-          // Ignore single clock resolution failure and try remaining sources
-        }
-      } else if (/^https?:\/\//i.test(decoded) && isDirectMediaUrl(decoded) && !seenUrls.has(decoded)) {
-        const format = detectFormat(decoded);
-        if (!format) continue;
-        seenUrls.add(decoded);
-        sources.push({
-          url: decoded,
-          format,
-          quality: "auto",
-          provider: id,
-          providerAlias: "AllAnime",
-          server: serverName,
-          category: translationType,
-          subType: translationType === "dub" ? "dub" : translationType === "raw" ? "raw" : "soft",
-          headers: baseHeaders,
-          rankScore: format === "hls" ? 10 : 110,
-        });
-      }
+    for (const entry of res.value.sourceUrls) {
+      resolveTasks.push(
+        resolveSourceEntry(entry, res.value.translationType, settings, subCollector)
+      );
     }
   }
 
-  sources.sort((a, b) => (a.rankScore ?? 0) - (b.rankScore ?? 0));
+  // Parallelize clock.json & HLS variant resolution with fault isolation
+  const settledSources = await Promise.allSettled(resolveTasks);
+  const allSources: StreamSource[] = [];
+  for (const res of settledSources) {
+    if (res.status === "fulfilled") {
+      allSources.push(...res.value);
+    }
+  }
 
   return {
-    sources,
+    sources: streamSorter(allSources, { preferHighQuality: Boolean(settings.preferHighQuality) }),
     subtitles: subCollector.finalize(),
     skipTimes: [],
   };
@@ -481,6 +614,12 @@ export function onSettings(): PluginSettingField[] {
       label: "Prefer Highest Available Resolution",
       type: "toggle",
       default: DEFAULT_SETTINGS.preferHighQuality,
+    },
+    {
+      key: "parseHlsVariants",
+      label: "Expand HLS Master Playlist Variants",
+      type: "toggle",
+      default: DEFAULT_SETTINGS.parseHlsVariants,
     },
     {
       key: "preferredSubLang",

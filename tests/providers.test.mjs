@@ -479,6 +479,105 @@ test("AllAnime offline: GraphQL search, episodes, XOR-56 source decoding, and cl
   }
 });
 
+test("AllAnime v1.1.0 offline: parallel mirror tolerance, HLS master playlist expansion, and movie episode fallback", async () => {
+  const allanime = await loadBundle("allanime");
+  const goodClock = encodeAllAnimeXor56("/apivtwo/clock?id=good");
+  const deadClock = encodeAllAnimeXor56("/apivtwo/clock?id=dead");
+
+  const host = createHostMock({
+    mockHandler(url, opts) {
+      if (url === "https://api.allanime.day/api") {
+        const body = JSON.parse(opts.body);
+        if (body.query.includes("show(")) {
+          return {
+            status: 200,
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              data: {
+                show: {
+                  _id: "movie-1",
+                  name: "Kimi no Na wa.",
+                  englishName: "Your Name",
+                  type: "Movie",
+                  availableEpisodes: { sub: 1, dub: 1 },
+                  availableEpisodesDetail: { sub: [], dub: [] },
+                },
+              },
+            }),
+          };
+        }
+        if (body.query.includes("episode(")) {
+          return {
+            status: 200,
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              data: {
+                episode: {
+                  episodeString: "1",
+                  sourceUrls: [
+                    { sourceName: "DeadMirror", sourceUrl: deadClock },
+                    { sourceName: "GoodHls", sourceUrl: goodClock },
+                  ],
+                },
+              },
+            }),
+          };
+        }
+      }
+
+      if (url === "https://allanime.day/apivtwo/clock.json?id=dead") {
+        return { status: 504, body: "gateway timeout" };
+      }
+
+      if (url === "https://allanime.day/apivtwo/clock.json?id=good") {
+        return {
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            links: [
+              { link: "https://cdn.allanime.invalid/adaptive/master.m3u8", hls: true, resolutionStr: "auto" },
+            ],
+          }),
+        };
+      }
+
+      if (url === "https://cdn.allanime.invalid/adaptive/master.m3u8") {
+        return {
+          status: 200,
+          headers: { "content-type": "application/vnd.apple.mpegurl" },
+          body: [
+            "#EXTM3U",
+            "#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=1280x720",
+            "720/media.m3u8",
+            "#EXT-X-STREAM-INF:BANDWIDTH=3800000,RESOLUTION=1920x1080",
+            "1080/media.m3u8",
+          ].join("\n"),
+        };
+      }
+
+      return { status: 404, body: "not found" };
+    },
+  });
+
+  installGlobalHost(host);
+  try {
+    const movieEps = await allanime.getEpisodes("movie-1");
+    assert.equal(movieEps.length, 1);
+    assert.equal(movieEps[0].id, "movie-1::1");
+    assert.equal(movieEps[0].title, "Your Name");
+    assert.equal(movieEps[0].hasSub, true);
+    assert.equal(movieEps[0].hasDub, true);
+
+    const streamRes = await allanime.getStreams("movie-1::1", "sub");
+    assert.equal(streamRes.sources.length, 2);
+    assert.equal(streamRes.sources[0].quality, "1080p");
+    assert.equal(streamRes.sources[0].url, "https://cdn.allanime.invalid/adaptive/1080/media.m3u8");
+    assert.equal(streamRes.sources[1].quality, "720p");
+  } finally {
+    clearGlobalHost();
+  }
+});
+
 if (process.env.LIVE_TESTS === "1") {
   test("LIVE: AllAnime GraphQL search and getEpisodes against api.allanime.day", { timeout: 15000 }, async () => {
     const allanime = await loadBundle("allanime");

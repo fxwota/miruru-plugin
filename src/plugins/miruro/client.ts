@@ -9,6 +9,7 @@ export const DEFAULT_ORIGINS = [
 ] as const;
 
 const CONFIG_TTL_MS = 5 * 60_000;
+const ORIGIN_COOLDOWN_MS = 60_000;
 
 export interface RawMiruroTitle {
   romaji?: string | null;
@@ -97,6 +98,19 @@ export interface RawMiruroConfig {
 }
 
 let cachedConfig: { value: RawMiruroConfig; expiresAt: number } | null = null;
+const originCooldownUntil = new Map<string, number>();
+
+function prioritizeOrigins(origins: string[]): string[] {
+  const now = Date.now();
+  const healthy: string[] = [];
+  const cooling: string[] = [];
+  for (const origin of origins) {
+    const until = originCooldownUntil.get(origin) ?? 0;
+    if (until > now) cooling.push(origin);
+    else healthy.push(origin);
+  }
+  return healthy.length > 0 ? [...healthy, ...cooling] : origins;
+}
 
 function normalizeOrigin(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -149,12 +163,13 @@ function extractSsrConfigJson(html: string): string | null {
 export async function requestMiruroApi<T>(
   path: string,
   origins: string[],
-  timeoutMs = 5500
+  timeoutMs = 3500
 ): Promise<T> {
   const host = getHost();
+  const orderedOrigins = prioritizeOrigins(origins);
   let lastError: Error | null = null;
 
-  for (const origin of origins) {
+  for (const origin of orderedOrigins) {
     const url = `${origin}${path}`;
     try {
       const res = await host.fetchBytesBase64(url, {
@@ -173,12 +188,14 @@ export async function requestMiruroApi<T>(
           isChallenge
         );
         if (err.retryable) {
+          originCooldownUntil.set(origin, Date.now() + ORIGIN_COOLDOWN_MS);
           lastError = err;
           continue;
         }
         throw err;
       }
 
+      originCooldownUntil.delete(origin);
       const contentType = getHeaderCaseInsensitive(res.headers, "content-type")
         .split(";")[0]
         ?.trim()
@@ -194,6 +211,7 @@ export async function requestMiruroApi<T>(
       if (err instanceof UpstreamHttpError && !err.retryable) {
         throw err;
       }
+      originCooldownUntil.set(origin, Date.now() + ORIGIN_COOLDOWN_MS);
       lastError = err instanceof Error ? err : new Error(String(err));
     }
   }
@@ -249,4 +267,5 @@ export async function fetchMiruroConfig(
 
 export function clearMiruroCache(): void {
   cachedConfig = null;
+  originCooldownUntil.clear();
 }

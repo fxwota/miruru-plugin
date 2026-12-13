@@ -9,8 +9,8 @@ import type {
   StreamResult,
 } from "../../../sdk/plugin-api";
 import { readSettings } from "../../shared/host";
-import { scoreAnimeMatch } from "../../shared/matcher";
-import { mapSkipKind, toSkipTime } from "../../shared/streams";
+import { titleMatcher } from "../../shared/extractors";
+import { dedupeSkipTimes, mapSkipKind, toSkipTime } from "../../shared/streams";
 import {
   buildOriginPool,
   clearMiruroCache,
@@ -31,7 +31,7 @@ const DEFAULT_SETTINGS = {
 };
 
 export const id = "miruro";
-export const version = "1.0.0";
+export const version = "1.1.0";
 
 function toIntOrNull(val: unknown): number | null {
   if (typeof val === "number" && Number.isSafeInteger(val)) return val;
@@ -120,13 +120,13 @@ export async function search(ctx: SearchContext): Promise<AnimeSummary[]> {
 
   // Miruro catalog strictly requires limit=15 (or 5); other limits return HTTP 400
   const path = `/api/v1/anime?q=${encodeURIComponent(query)}&limit=15`;
-  const res = await requestMiruroApi<{ data?: RawMiruroAnime[] }>(path, origins, 4500);
+  const res = await requestMiruroApi<{ data?: RawMiruroAnime[] }>(path, origins, 3500);
   const items = Array.isArray(res?.data) ? res.data : [];
 
   const ranked = items.map((raw, idx) => ({
     raw,
     idx,
-    score: scoreAnimeMatch(
+    score: titleMatcher(
       query,
       {
         english: raw.title?.english,
@@ -135,8 +135,14 @@ export async function search(ctx: SearchContext): Promise<AnimeSummary[]> {
         synonyms: (raw.alternate_titles ?? []).map((a) => a.value),
         year: raw.season_year ?? null,
         popularity: raw.popularity ?? raw.mal_members ?? 0,
+        anilistId: toIntOrNull(raw.external_ids?.anilist?.[0]),
+        malId: toIntOrNull(raw.external_ids?.mal?.[0]),
       },
-      { targetYear: ctx.year ?? null }
+      {
+        targetYear: ctx.year ?? null,
+        anilistId: ctx.anilistId ?? null,
+        malId: ctx.malId ?? null,
+      }
     ),
   }));
 
@@ -191,21 +197,39 @@ export async function getStreams(
   const origins = buildOriginPool(settings.domain);
   const enc = encodeURIComponent(parsed.miruroId);
 
-  const [playRes, liveConfig] = await Promise.all([
+  const [playRes, liveConfig, epRes] = await Promise.all([
     requestMiruroApi<RawMiruroPlayResponse>(
       `/api/v1/anime/${enc}/episodes/${parsed.episodeNumber}/play`,
       origins,
-      6000
+      4500
     ),
-    fetchMiruroConfig(origins).catch(() => null),
+    fetchMiruroConfig(origins, 2000).catch(() => null),
+    requestMiruroApi<{ data?: RawMiruroEpisode[] }>(
+      `/api/v1/anime/${enc}/episodes?limit=10000`,
+      origins,
+      2500
+    ).catch(() => null),
   ]);
 
-  return extractMiruroStreams(playRes, liveConfig, category, {
+  const result = extractMiruroStreams(playRes, liveConfig, category, {
     preferSoftSub: Boolean(settings.preferSoftSub),
     hideVaultSlow: Boolean(settings.hideVaultSlow),
     preferredSubLang: String(settings.preferredSubLang || "en"),
     preferAssSubtitles: Boolean(settings.preferAssSubtitles),
   });
+
+  const epMatch = (epRes?.data ?? []).find((ep) => ep.episode_number === parsed.episodeNumber);
+  if (epMatch?.skip_times?.length) {
+    const epSkips: SkipTime[] = [];
+    for (const st of epMatch.skip_times) {
+      const mapped = mapSkipKind(st.kind);
+      const item = mapped ? toSkipTime(mapped, st.start_seconds, st.end_seconds) : null;
+      if (item) epSkips.push(item);
+    }
+    result.skipTimes = dedupeSkipTimes([...result.skipTimes, ...epSkips]);
+  }
+
+  return result;
 }
 
 export function onSettings(): PluginSettingField[] {

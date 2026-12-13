@@ -12,7 +12,7 @@
       "id": "miruro",
       "name": "Miruro",
       "description": "Miruro multi-origin anime provider with XOR+GZIP binary codec, server priority ranking, cross-provider soft subtitles, and skip markers.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "rawsilex",
       "transport": "http2",
       "priority": 100,
@@ -27,8 +27,15 @@
         "en",
         "ja"
       ],
-      "sha256": "64b3c3d5b6c88dc7720a48bf7f496dcedc6bbbf6f45567565e9300f77d1e079c",
-      "sizeBytes": 14804,
+      "capabilities": {
+        "supportsSearch": true,
+        "supportsEpisodes": true,
+        "supportsStreams": true,
+        "supportsSubtitles": true,
+        "supportsSkipTimes": true
+      },
+      "sha256": "d5891f3f20b21c80fcc18851ad287071cde4ebd0c33cab848de5b0a52c717e82",
+      "sizeBytes": 16465,
       "bundlePath": "dist/miruro.mjs",
       "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/miruro.mjs",
       "mirrors": [
@@ -39,7 +46,7 @@
       "id": "allanime",
       "name": "AllAnime",
       "description": "AllAnime GraphQL/JSON anime provider supporting SUB/DUB search, episode metadata, XOR-56 source decoding, and clock.json stream resolution.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "author": "rawsilex",
       "transport": "https",
       "priority": 50,
@@ -54,8 +61,15 @@
         "en",
         "ja"
       ],
-      "sha256": "44993e0b3d02615d6d4f933e0ea691a60b156ce8661a0055718246ec99c8fb31",
-      "sizeBytes": 10517,
+      "capabilities": {
+        "supportsSearch": true,
+        "supportsEpisodes": true,
+        "supportsStreams": true,
+        "supportsSubtitles": true,
+        "supportsSkipTimes": false
+      },
+      "sha256": "61f56e4d9419344b2de9e1403ec19a8bebca458ff9d850f6a9749a1d65c819db",
+      "sizeBytes": 15858,
       "bundlePath": "dist/allanime.mjs",
       "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/allanime.mjs",
       "mirrors": [

@@ -109,6 +109,11 @@ test("manifest.json and dist/*.mjs satisfy schema, mirror URLs, SHA-256 digests,
       assert.ok(entry.transport === "http2" || entry.transport === "https");
       assert.equal(typeof entry.priority, "number");
       assert.equal(typeof entry.enabled, "boolean");
+      assert.equal(typeof entry.capabilities?.supportsSearch, "boolean");
+      assert.equal(typeof entry.capabilities?.supportsEpisodes, "boolean");
+      assert.equal(typeof entry.capabilities?.supportsStreams, "boolean");
+      assert.equal(typeof entry.capabilities?.supportsSubtitles, "boolean");
+      assert.equal(typeof entry.capabilities?.supportsSkipTimes, "boolean");
       assert.equal(
         entry.url,
         `https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/${entry.id}.mjs`
@@ -144,7 +149,7 @@ test("manifest.json and dist/*.mjs satisfy schema, mirror URLs, SHA-256 digests,
 });
 
 test("Keep a Changelog 2.0.0 validator accepts valid files and rejects malformed versions", () => {
-  validateKeepAChangelog(path.join(ROOT_DIR, "CHANGELOG.md"), "1.0.0", "root-test");
+  validateKeepAChangelog(path.join(ROOT_DIR, "CHANGELOG.md"), "1.1.0", "root-test");
 
   const tmpPath = path.join(ROOT_DIR, ".tmp-bad-changelog.md");
   fs.writeFileSync(tmpPath, "# Changelog\n## [Unreleased]\n", "utf8");
@@ -169,4 +174,60 @@ test("sdk/template/index.ts bundles cleanly as ES2022 ESM", async () => {
   });
   assert.equal(result.errors.length, 0);
   assert.ok(result.outputFiles[0].text.length > 50);
+});
+
+test("src/shared/extractors.ts parses HLS master playlists, scores titles, deduplicates subtitles, and sorts streams", async () => {
+  const result = await esbuild.build({
+    entryPoints: [path.join(ROOT_DIR, "src/shared/extractors.ts")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "neutral",
+    target: "es2022",
+  });
+  assert.equal(result.errors.length, 0);
+
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString("base64")}`;
+  const mod = await import(dataUrl);
+
+  const master = [
+    "#EXTM3U",
+    "#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720,CODECS=\"avc1.4d401f,mp4a.40.2\"",
+    "720p/index.m3u8",
+    "#EXT-X-STREAM-INF:BANDWIDTH=4500000,RESOLUTION=1920x1080,FRAME-RATE=23.976",
+    "/streams/1080p/index.m3u8?token=abc",
+  ].join("\n");
+
+  const variants = mod.parseHlsMasterPlaylist(master, "https://cdn.example.invalid/hls/master.m3u8");
+  assert.equal(variants.length, 2);
+  assert.equal(variants[0].quality, "1080p");
+  assert.equal(variants[0].url, "https://cdn.example.invalid/streams/1080p/index.m3u8?token=abc");
+  assert.equal(variants[1].quality, "720p");
+  assert.equal(variants[1].url, "https://cdn.example.invalid/hls/720p/index.m3u8");
+
+  assert.equal(
+    mod.titleMatcher("Attack on Titan Season 3", { romaji: "Shingeki no Kyojin", english: "Attack on Titan III", anilistId: 99147 }, { anilistId: 99147 }),
+    1000
+  );
+  assert.ok(
+    mod.titleMatcher("Attack on Titan III", { english: "Attack on Titan Season 3", year: 2018 }, { targetYear: 2018 }) > 90
+  );
+
+  const subs = mod.subtitleDeduplicator([
+    { url: "https://a.invalid/en.srt", language: "eng", label: "English", format: "srt", headers: { Referer: "https://a.invalid/" } },
+    { url: "https://b.invalid/en.vtt", language: "en", label: "English", format: "vtt", headers: { Referer: "https://b.invalid/" } },
+  ]);
+  assert.equal(subs.length, 1);
+  assert.equal(subs[0].format, "vtt");
+  assert.equal(subs[0].headers?.Referer, "https://b.invalid/");
+
+  const sorted = mod.streamSorter([
+    { url: "https://cdn.invalid/720.mp4", format: "mp4", quality: "720p", provider: "a", server: "s1", category: "sub" },
+    { url: "https://cdn.invalid/720.m3u8", format: "hls", quality: "720p", provider: "a", server: "s2", category: "sub" },
+    { url: "https://cdn.invalid/1080.m3u8", format: "hls", quality: "1080p", provider: "a", server: "s3", category: "sub" },
+    { url: "https://cdn.invalid/1080.m3u8", format: "hls", quality: "1080p", provider: "a", server: "s3", category: "sub" },
+  ]);
+  assert.equal(sorted.length, 3);
+  assert.equal(sorted[0].quality, "1080p");
+  assert.equal(sorted[0].format, "hls");
 });

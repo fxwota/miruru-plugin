@@ -6,6 +6,7 @@ import type {
   StreamSource,
 } from "../../../sdk/plugin-api";
 import { BROWSER_USER_AGENT } from "../../shared/host";
+import { streamSorter } from "../../shared/extractors";
 import { dedupeSkipTimes, normalizeQuality, toSkipTime } from "../../shared/streams";
 import { createSubtitleCollector } from "../../shared/subtitles";
 import type {
@@ -269,10 +270,8 @@ export function extractMiruroStreams(
     if (nonVault.length > 0) filtered = nonVault;
   }
 
-  filtered.sort((a, b) => (a.source.rankScore ?? 0) - (b.source.rankScore ?? 0));
-
   return {
-    sources: filtered.map((c) => c.source),
+    sources: streamSorter(filtered.map((c) => c.source)),
     subtitles: subCollector.finalize(),
     skipTimes: dedupeSkipTimes(rawSkips),
   };

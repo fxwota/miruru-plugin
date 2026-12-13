@@ -19,8 +19,8 @@ src/plugins/<id>/meta.json ──(SHA-256 + mirrors)────▶ manifest.jso
 
 | ID | Version | Transport | Priority | Notes |
 | --- | --- | --- | --- | --- |
-| `miruro` | `1.0.0` | `http2` | `100` | XOR(`"miruro/catalog"`)+GZIP binary codec, `limit=15` search, `.cx`/`.bz`/`.to` failover, `/api/config`, `/episodes?limit=10000`, `/play` ranking (`icarus > anikoto > kickassanime > aniwaves`), embed filtering, cross-provider subtitle deduplication (`.ass`/`.ssa`/`.vtt`/`.srt` + headers), `skipTimes` (`intro`/`outro`/`recap`) |
-| `allanime` | `1.0.0` | `https` | `50` | GraphQL/JSON API at `api.allanime.day` (`shows`, `show`, `episode`, `episodeInfos`), `--` hex XOR-56 URL decoding & `clock.json` resolution |
+| `miruro` | `1.1.0` | `http2` | `100` | XOR(`"miruro/catalog"`)+GZIP binary codec, `limit=15` search, cooldown failover (`.cx`/`.bz`/`.to`), `/api/config`, `/episodes?limit=10000`, `/play` ranking (`icarus > anikoto > kickassanime > aniwaves`), embed filtering, cross-provider subtitles (`.ass`/`.ssa`/`.vtt`/`.srt` + headers), merged `skipTimes` |
+| `allanime` | `1.1.0` | `https` | `50` | GraphQL/JSON API at `api.allanime.day` (`shows`, `show`, `episode`, `episodeInfos`), parallel `--` XOR-56 & `clock.json` resolution, HLS master playlist quality parsing, movie fallback |
 
 ## Quickstart
 

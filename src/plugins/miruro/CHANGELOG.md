@@ -7,6 +7,17 @@ and this plugin adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-13
+
+### Added
+- Declared granular `capabilities` metadata (`supportsSearch`, `supportsEpisodes`, `supportsStreams`, `supportsSubtitles`, `supportsSkipTimes`).
+- Support for `anilistId` and `malId` search ranking hints in `search(ctx)` via shared `titleMatcher`.
+
+### Changed
+- Added per-origin cooldown tracking and tighter request timeouts so unreachable Miruro mirrors fail over immediately instead of stalling subsequent calls.
+- Routed stream deduplication and ranking through `streamSorter` from `src/shared/extractors.ts` for consistent HLS/MP4 ordering and quality normalization.
+- Merged episode-level `skipTimes` with `/play` track markers when providers omit `intro`, `outro`, or `recap` ranges.
+
 ## [1.0.0] - 2026-12-13
 
 ### Added
@@ -18,5 +29,6 @@ and this plugin adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - Full episode listing via `/api/v1/anime/:id/episodes?limit=10000` with filler/recap flags and `skipTimes`.
 - `/play` extraction with provider priority ranking (`icarus > anikoto > kickassanime > aniwaves`), direct-stream embed filtering, cross-provider `.ass`/`.ssa`/`.vtt`/`.srt` subtitle deduplication with request headers, and `intro`/`outro`/`recap` skip markers.
 
-[Unreleased]: https://github.com/rawsilex/miruru-plugin/compare/miruro-v1.0.0...HEAD
+[Unreleased]: https://github.com/rawsilex/miruru-plugin/compare/miruro-v1.1.0...HEAD
+[1.1.0]: https://github.com/rawsilex/miruru-plugin/compare/miruro-v1.0.0...miruro-v1.1.0
 [1.0.0]: https://github.com/rawsilex/miruru-plugin/releases/tag/miruro-v1.0.0
