@@ -1,286 +1,401 @@
-import type {
-  AnimeSummary,
-  EpisodeItem,
-  PlayCategory,
-  PluginApiV1,
-  PluginSettingField,
-  SearchContext,
-  SkipTime,
-  StreamResult,
-} from "../../../sdk/plugin-api";
-import { readSettings } from "../../shared/host";
-import { titleMatcher } from "../../shared/extractors";
-import { dedupeSkipTimes, mapSkipKind, toSkipTime } from "../../shared/streams";
 import {
-  buildOriginPool,
-  clearMiruroCache,
-  fetchMiruroConfig,
-  requestMiruroApi,
-  type RawMiruroAnime,
-  type RawMiruroEpisode,
-  type RawMiruroPlayResponse,
-} from "./client";
-import { extractMiruroStreams } from "./extractor";
+  definePlugin,
+  type AnimeFormat,
+  type AnimeIdentity,
+  type AnimeSummary,
+  type AudioCategory,
+  type EpisodeItem,
+  type InvocationContext,
+  type PluginSettingField,
+  type SearchRequest,
+  type StreamRequest,
+  type StreamResolutionResult,
+} from "../../../sdk/v2";
+import { createStreamCollector } from "../../core/diagnostics";
+import { isCancelled, readSettings, UpstreamError } from "../../core/host";
+import { buildIdentitySearchQueries, rankSearchResults, resolveBestIdentityMatch } from "../../core/matcher";
+import { runBounded } from "../../core/resilience";
+import { fetchMiruroJson, getMiruroConfig, MIRURO_ORIGINS } from "./client";
+import { extractMiruroPayload, type MiruroPlayResponse } from "./extractor";
 
-const DEFAULT_SETTINGS = {
-  domain: "https://www.miruro.cx",
-  preferSoftSub: true,
-  hideVaultSlow: false,
-  preferredSubLang: "en",
-  preferAssSubtitles: false,
+interface MiruroSettings extends Record<string, unknown> {
+  preferredOrigin: string;
+  preferredProviders: string;
+  useWebViewSolver: boolean;
+  timeoutMs: number;
+}
+
+const DEFAULT_SETTINGS: MiruroSettings = {
+  preferredOrigin: MIRURO_ORIGINS[0],
+  preferredProviders: "icarus,anikoto,kickassanime,aniwaves",
+  useWebViewSolver: true,
+  timeoutMs: 12_000,
 };
 
-export const id = "miruro";
-export const version = "1.1.0";
-
-function toIntOrNull(val: unknown): number | null {
-  if (typeof val === "number" && Number.isSafeInteger(val)) return val;
-  if (typeof val === "string" && /^\d+$/.test(val.trim())) {
-    const n = Number(val.trim());
-    return Number.isSafeInteger(n) ? n : null;
-  }
-  return null;
+interface MiruroSearchRow {
+  id?: string | number;
+  anilistId?: number;
+  malId?: number;
+  title?: string | { english?: string; romaji?: string; native?: string };
+  poster?: string;
+  coverImage?: { large?: string; extraLarge?: string };
+  format?: string;
+  year?: number;
+  seasonYear?: number;
+  episodes?: number;
 }
 
-function normalizeSummary(raw: RawMiruroAnime): AnimeSummary {
-  const romaji = raw.title?.romaji?.trim() || null;
-  const english = raw.title?.english?.trim() || null;
-  const native = raw.title?.native?.trim() || null;
-  const title = english || romaji || native || "Unknown";
-
-  const episodeCount =
-    raw.episode_count ??
-    raw.episode_counts?.raw ??
-    raw.episode_counts?.sub ??
-    raw.episode_counts?.ssub ??
-    null;
-
-  return {
-    id: raw.id,
-    title,
-    titles: { romaji, english, native },
-    poster: raw.cover_url ?? null,
-    banner: raw.banner_url ?? raw.background_url ?? null,
-    synopsis: raw.description ?? null,
-    format: raw.format ?? null,
-    status: raw.status ?? null,
-    year: raw.season_year ?? null,
-    episodeCount: typeof episodeCount === "number" ? episodeCount : null,
-    score: raw.average_score ?? raw.mal_score ?? null,
-    genres: Array.isArray(raw.genres) ? raw.genres : [],
-    externalIds: {
-      anilist: toIntOrNull(raw.external_ids?.anilist?.[0]),
-      mal: toIntOrNull(raw.external_ids?.mal?.[0]),
-      kitsu: toIntOrNull(raw.external_ids?.kitsu?.[0]),
-    },
-  };
+interface MiruroEpisodesPayload {
+  providers?: Record<
+    string,
+    {
+      episodes?: {
+        sub?: Array<{ id?: string; number?: number; title?: string; image?: string; filler?: boolean }>;
+        dub?: Array<{ id?: string; number?: number; title?: string; image?: string; filler?: boolean }>;
+      };
+    }
+  >;
 }
 
-function normalizeEpisode(miruroId: string, raw: RawMiruroEpisode): EpisodeItem {
-  const canonType = raw.canon_type?.trim().toLowerCase() ?? "";
-  const kind = raw.kind?.trim().toLowerCase() ?? "";
-  const skipTimes: SkipTime[] = [];
-
-  for (const st of raw.skip_times ?? []) {
-    const mapped = mapSkipKind(st.kind);
-    if (!mapped) continue;
-    const item = toSkipTime(mapped, st.start_seconds, st.end_seconds);
-    if (item) skipTimes.push(item);
-  }
-
-  return {
-    id: `${miruroId}::${raw.episode_number}`,
-    number: raw.episode_number,
-    title: raw.title ?? null,
-    synopsis: raw.synopsis ?? null,
-    thumbnail: raw.thumbnail_url ?? null,
-    airDate: raw.aired_on ?? null,
-    durationSeconds: raw.duration_seconds ?? null,
-    isFiller: canonType === "filler" || kind === "filler",
-    isRecap: canonType === "recap" || kind === "recap",
-    skipTimes,
-  };
+function mapFormat(raw?: string): AnimeFormat {
+  const s = (raw || "").trim().toUpperCase();
+  if (s === "MOVIE") return "MOVIE";
+  if (s === "OVA") return "OVA";
+  if (s === "ONA") return "ONA";
+  if (s === "SPECIAL") return "SPECIAL";
+  if (s === "TV") return "TV";
+  return "UNKNOWN";
 }
 
-function parseEpisodeId(episodeId: string): { miruroId: string; episodeNumber: number } | null {
-  const idx = episodeId.lastIndexOf("::");
-  if (idx === -1) return null;
-  const miruroId = episodeId.slice(0, idx).trim();
-  const epNum = Number(episodeId.slice(idx + 2).trim());
-  if (!miruroId || !Number.isFinite(epNum) || epNum <= 0) return null;
-  return { miruroId, episodeNumber: epNum };
-}
+export default definePlugin({
+  apiVersion: 2,
+  id: "miruro",
+  name: "Miruro",
+  version: "2.0.0",
 
-export async function search(ctx: SearchContext): Promise<AnimeSummary[]> {
-  const query = String(ctx?.query ?? "").trim();
-  if (!query) return [];
-
-  const settings = readSettings(DEFAULT_SETTINGS, ctx.settings);
-  const origins = buildOriginPool(settings.domain);
-
-  // Miruro catalog strictly requires limit=15 (or 5); other limits return HTTP 400
-  const path = `/api/v1/anime?q=${encodeURIComponent(query)}&limit=15`;
-  const res = await requestMiruroApi<{ data?: RawMiruroAnime[] }>(path, origins, 3500);
-  const items = Array.isArray(res?.data) ? res.data : [];
-
-  const ranked = items.map((raw, idx) => ({
-    raw,
-    idx,
-    score: titleMatcher(
-      query,
+  getSettingsSchema(): PluginSettingField[] {
+    return [
       {
-        english: raw.title?.english,
-        romaji: raw.title?.romaji,
-        native: raw.title?.native,
-        synonyms: (raw.alternate_titles ?? []).map((a) => a.value),
-        year: raw.season_year ?? null,
-        popularity: raw.popularity ?? raw.mal_members ?? 0,
-        anilistId: toIntOrNull(raw.external_ids?.anilist?.[0]),
-        malId: toIntOrNull(raw.external_ids?.mal?.[0]),
+        key: "preferredOrigin",
+        label: "Mirror Origin",
+        type: "select",
+        default: MIRURO_ORIGINS[0],
+        group: "network",
+        options: [
+          { label: "miruro.cx (Primary)", value: "https://www.miruro.cx" },
+          { label: "miruro.bz", value: "https://www.miruro.bz" },
+          { label: "miruro.to", value: "https://www.miruro.to" },
+        ],
       },
       {
-        targetYear: ctx.year ?? null,
-        anilistId: ctx.anilistId ?? null,
-        malId: ctx.malId ?? null,
-      }
-    ),
-  }));
+        key: "preferredProviders",
+        label: "Upstream Priority Order",
+        type: "text",
+        default: "icarus,anikoto,kickassanime,aniwaves",
+        group: "playback",
+      },
+      {
+        key: "useWebViewSolver",
+        label: "Auto-Solve Cloudflare via WebView",
+        type: "toggle",
+        default: true,
+        group: "network",
+        description: "Uses HostBridgeV2.webview on Android when Cloudflare challenges are encountered.",
+      },
+      {
+        key: "timeoutMs",
+        label: "Request Timeout (ms)",
+        type: "number",
+        default: 12_000,
+        min: 3_000,
+        max: 25_000,
+        group: "network",
+      },
+    ];
+  },
 
-  ranked.sort((a, b) => b.score - a.score || a.idx - b.idx);
-  return ranked.map((r) => normalizeSummary(r.raw));
-}
+  async search(req: SearchRequest): Promise<AnimeSummary[]> {
+    const query = (req.query || "").trim();
+    if (!query) return [];
+    const settings = readSettings(DEFAULT_SETTINGS, req.settings);
 
-export async function getEpisodes(
-  animeId: string,
-  rawSettings?: Record<string, unknown>
-): Promise<EpisodeItem[]> {
-  const miruroId = String(animeId ?? "").trim();
-  if (!miruroId) return [];
+    const cfg = await getMiruroConfig(
+      settings.preferredOrigin,
+      settings.timeoutMs,
+      settings.useWebViewSolver,
+      req.cancelToken
+    );
 
-  const settings = readSettings(DEFAULT_SETTINGS, rawSettings);
-  const origins = buildOriginPool(settings.domain);
-  const enc = encodeURIComponent(miruroId);
+    // Miruro strictly requires limit <= 15 on search endpoints
+    const limit = Math.min(15, Math.max(1, req.limit ?? 15));
+    const url = `${cfg.apiBase}/search?query=${encodeURIComponent(query)}&limit=${limit}`;
+    const data = await fetchMiruroJson<{ results?: MiruroSearchRow[] } | MiruroSearchRow[]>(
+      url,
+      cfg.origin,
+      settings.timeoutMs,
+      settings.useWebViewSolver,
+      req.cancelToken
+    );
 
-  const [epRes, metaRes] = await Promise.all([
-    requestMiruroApi<{ data?: RawMiruroEpisode[] }>(
-      `/api/v1/anime/${enc}/episodes?limit=10000`,
-      origins,
-      5500
-    ),
-    requestMiruroApi<RawMiruroAnime>(`/api/v1/anime/${enc}`, origins, 3000).catch(() => null),
-  ]);
-
-  const dubCount = metaRes?.episode_counts?.dub ?? 0;
-  const subCount = metaRes?.episode_counts?.sub ?? metaRes?.episode_counts?.ssub ?? 0;
-
-  return (epRes?.data ?? [])
-    .map((ep) => {
-      const item = normalizeEpisode(miruroId, ep);
-      if (subCount > 0) item.hasSub = ep.episode_number <= subCount;
-      if (dubCount > 0) item.hasDub = ep.episode_number <= dubCount;
-      return item;
-    })
-    .sort((a, b) => a.number - b.number);
-}
-
-export async function getStreams(
-  episodeId: string,
-  category: PlayCategory = "all",
-  rawSettings?: Record<string, unknown>
-): Promise<StreamResult> {
-  const parsed = parseEpisodeId(String(episodeId ?? ""));
-  if (!parsed) {
-    return { sources: [], subtitles: [], skipTimes: [] };
-  }
-
-  const settings = readSettings(DEFAULT_SETTINGS, rawSettings);
-  const origins = buildOriginPool(settings.domain);
-  const enc = encodeURIComponent(parsed.miruroId);
-
-  const [playRes, liveConfig, epRes] = await Promise.all([
-    requestMiruroApi<RawMiruroPlayResponse>(
-      `/api/v1/anime/${enc}/episodes/${parsed.episodeNumber}/play`,
-      origins,
-      4500
-    ),
-    fetchMiruroConfig(origins, 2000).catch(() => null),
-    requestMiruroApi<{ data?: RawMiruroEpisode[] }>(
-      `/api/v1/anime/${enc}/episodes?limit=10000`,
-      origins,
-      2500
-    ).catch(() => null),
-  ]);
-
-  const result = extractMiruroStreams(playRes, liveConfig, category, {
-    preferSoftSub: Boolean(settings.preferSoftSub),
-    hideVaultSlow: Boolean(settings.hideVaultSlow),
-    preferredSubLang: String(settings.preferredSubLang || "en"),
-    preferAssSubtitles: Boolean(settings.preferAssSubtitles),
-  });
-
-  const epMatch = (epRes?.data ?? []).find((ep) => ep.episode_number === parsed.episodeNumber);
-  if (epMatch?.skip_times?.length) {
-    const epSkips: SkipTime[] = [];
-    for (const st of epMatch.skip_times) {
-      const mapped = mapSkipKind(st.kind);
-      const item = mapped ? toSkipTime(mapped, st.start_seconds, st.end_seconds) : null;
-      if (item) epSkips.push(item);
+    const rows = Array.isArray(data) ? data : (data.results ?? []);
+    const items: AnimeSummary[] = [];
+    for (const r of rows) {
+      const id = String(r.anilistId ?? r.id ?? "").trim();
+      if (!id) continue;
+      const tObj = typeof r.title === "object" && r.title ? r.title : undefined;
+      const english = tObj?.english || null;
+      const romaji = tObj?.romaji || (typeof r.title === "string" ? r.title : null);
+      const nativeTitle = tObj?.native || null;
+      items.push({
+        id,
+        title: (english || romaji || nativeTitle || id).trim(),
+        titles: { english, romaji, native: nativeTitle },
+        poster: r.poster || r.coverImage?.extraLarge || r.coverImage?.large || null,
+        format: mapFormat(r.format),
+        year: r.year ?? r.seasonYear ?? null,
+        episodeCount: typeof r.episodes === "number" ? r.episodes : null,
+        externalIds: {
+          anilist: typeof r.anilistId === "number" ? r.anilistId : Number.parseInt(id, 10) || null,
+          mal: typeof r.malId === "number" ? r.malId : null,
+        },
+      });
     }
-    result.skipTimes = dedupeSkipTimes([...result.skipTimes, ...epSkips]);
-  }
 
-  return result;
-}
+    return rankSearchResults(query, items, req.format, req.year);
+  },
 
-export function onSettings(): PluginSettingField[] {
-  return [
-    {
-      key: "domain",
-      label: "Primary Miruro Origin",
-      type: "select",
-      default: DEFAULT_SETTINGS.domain,
-      options: [
-        { label: "miruro.cx (Primary)", value: "https://www.miruro.cx" },
-        { label: "miruro.bz (Fallback)", value: "https://www.miruro.bz" },
-        { label: "miruro.to (Fallback)", value: "https://www.miruro.to" },
-      ],
-    },
-    {
-      key: "preferSoftSub",
-      label: "Prefer Soft Subtitles (SSUB)",
-      type: "toggle",
-      default: DEFAULT_SETTINGS.preferSoftSub,
-    },
-    {
-      key: "preferAssSubtitles",
-      label: "Prefer ASS/SSA Over VTT When Deduplicating",
-      type: "toggle",
-      default: DEFAULT_SETTINGS.preferAssSubtitles,
-    },
-    {
-      key: "hideVaultSlow",
-      label: "Hide Slower Vault Mirrors",
-      type: "toggle",
-      default: DEFAULT_SETTINGS.hideVaultSlow,
-    },
-    {
-      key: "preferredSubLang",
-      label: "Preferred Subtitle Language (ISO-639-1)",
-      type: "text",
-      default: DEFAULT_SETTINGS.preferredSubLang,
-    },
-  ];
-}
+  async resolveAnime(identity: AnimeIdentity, ctx?: InvocationContext): Promise<AnimeSummary | null> {
+    // Miruro natively indexes by AniList ID — zero search roundtrip needed when available!
+    if (identity.externalIds?.anilist) {
+      return {
+        id: String(identity.externalIds.anilist),
+        title: identity.title,
+        titles: identity.titles,
+        format: identity.format,
+        year: identity.year,
+        episodeCount: identity.episodeCount,
+        externalIds: identity.externalIds,
+        matchScore: 1000,
+      };
+    }
 
-export { clearMiruroCache };
+    const queries = buildIdentitySearchQueries(identity);
+    const candidates: AnimeSummary[] = [];
+    const seen = new Set<string>();
+    for (const q of queries) {
+      if (isCancelled(ctx?.cancelToken)) break;
+      const results = await this.search({
+        query: q,
+        format: identity.format,
+        year: identity.year ?? undefined,
+        settings: ctx?.settings,
+        cancelToken: ctx?.cancelToken,
+      });
+      for (const item of results) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          candidates.push(item);
+        }
+      }
+      const early = resolveBestIdentityMatch(identity, candidates, 800);
+      if (early) return early;
+    }
+    return resolveBestIdentityMatch(identity, candidates, 400);
+  },
 
-const plugin: PluginApiV1 = {
-  id,
-  version,
-  search,
-  getEpisodes,
-  getStreams,
-  onSettings,
-};
+  async getEpisodes(animeId: string, ctx?: InvocationContext): Promise<EpisodeItem[]> {
+    const settings = readSettings(DEFAULT_SETTINGS, ctx?.settings);
+    const id = animeId.trim();
+    if (!id) return [];
 
-export default plugin;
+    const cfg = await getMiruroConfig(
+      settings.preferredOrigin,
+      settings.timeoutMs,
+      settings.useWebViewSolver,
+      ctx?.cancelToken
+    );
+
+    const url = `${cfg.apiBase}/episodes?anilistId=${encodeURIComponent(id)}&limit=10000`;
+    const payload = await fetchMiruroJson<MiruroEpisodesPayload>(
+      url,
+      cfg.origin,
+      settings.timeoutMs,
+      settings.useWebViewSolver,
+      ctx?.cancelToken
+    );
+
+    const byNum = new Map<
+      number,
+      {
+        title?: string | null;
+        thumbnail?: string | null;
+        isFiller?: boolean;
+        subTargets: Array<{ provider: string; epId: string }>;
+        dubTargets: Array<{ provider: string; epId: string }>;
+      }
+    >();
+
+    for (const [providerName, entry] of Object.entries(payload.providers ?? {})) {
+      for (const ep of entry.episodes?.sub ?? []) {
+        if (typeof ep.number !== "number" || !ep.id) continue;
+        const row = byNum.get(ep.number) ?? {
+          title: ep.title || null,
+          thumbnail: ep.image || null,
+          isFiller: Boolean(ep.filler),
+          subTargets: [],
+          dubTargets: [],
+        };
+        if (!row.title && ep.title) row.title = ep.title;
+        if (!row.thumbnail && ep.image) row.thumbnail = ep.image;
+        row.subTargets.push({ provider: providerName, epId: ep.id });
+        byNum.set(ep.number, row);
+      }
+      for (const ep of entry.episodes?.dub ?? []) {
+        if (typeof ep.number !== "number" || !ep.id) continue;
+        const row = byNum.get(ep.number) ?? {
+          title: ep.title || null,
+          thumbnail: ep.image || null,
+          isFiller: Boolean(ep.filler),
+          subTargets: [],
+          dubTargets: [],
+        };
+        row.dubTargets.push({ provider: providerName, epId: ep.id });
+        byNum.set(ep.number, row);
+      }
+    }
+
+    const episodes: EpisodeItem[] = [];
+    for (const [num, row] of byNum.entries()) {
+      const encodedPayload = JSON.stringify({
+        anilistId: id,
+        ep: num,
+        sub: row.subTargets,
+        dub: row.dubTargets,
+      });
+      episodes.push({
+        id: encodedPayload,
+        number: num,
+        title: row.title || `Episode ${num}`,
+        thumbnail: row.thumbnail || null,
+        isFiller: row.isFiller,
+        hasSub: row.subTargets.length > 0,
+        hasDub: row.dubTargets.length > 0,
+      });
+    }
+
+    return episodes.sort((a, b) => a.number - b.number);
+  },
+
+  async resolveStreams(req: StreamRequest): Promise<StreamResolutionResult> {
+    const collector = createStreamCollector(req.sink);
+    const settings = readSettings(DEFAULT_SETTINGS, req.settings);
+
+    let cfg;
+    try {
+      cfg = await getMiruroConfig(
+        settings.preferredOrigin,
+        settings.timeoutMs,
+        settings.useWebViewSolver,
+        req.cancelToken
+      );
+    } catch (err) {
+      if (err instanceof UpstreamError) {
+        collector.diag(err.code, "servers", err.message, {
+          url: err.url,
+          httpStatus: err.status,
+          retryable: err.retryable,
+          hint: err.hint,
+        });
+      } else {
+        collector.diag("INTERNAL_ERROR", "servers", String(err));
+      }
+      return collector.finalize();
+    }
+
+    interface TargetSpec {
+      provider: string;
+      epId: string;
+      category: AudioCategory;
+    }
+
+    const targets: TargetSpec[] = [];
+    try {
+      const parsed = JSON.parse(req.episodeId) as {
+        sub?: Array<{ provider: string; epId: string }>;
+        dub?: Array<{ provider: string; epId: string }>;
+      };
+      if (req.category === "all" || req.category === "sub") {
+        for (const t of parsed.sub ?? []) targets.push({ ...t, category: "sub" });
+      }
+      if (req.category === "all" || req.category === "dub") {
+        for (const t of parsed.dub ?? []) targets.push({ ...t, category: "dub" });
+      }
+    } catch {
+      collector.diag("NO_SERVERS", "servers", `Malformed Miruro episodeId payload`);
+      return collector.finalize();
+    }
+
+    if (targets.length === 0) {
+      collector.diag("NO_SERVERS", "servers", `No Miruro upstream targets for category "${req.category}"`, {
+        severity: "warn",
+      });
+      return collector.finalize();
+    }
+
+    const prefOrder = settings.preferredProviders
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    targets.sort((a, b) => {
+      const ia = prefOrder.indexOf(a.provider.toLowerCase());
+      const ib = prefOrder.indexOf(b.provider.toLowerCase());
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+
+    await runBounded(
+      targets,
+      3,
+      async (t) => {
+        if (isCancelled(req.cancelToken)) return;
+        const startedAt = Date.now();
+        const playUrl = `${cfg.apiBase}/play?episodeId=${encodeURIComponent(t.epId)}&provider=${encodeURIComponent(t.provider)}&category=${encodeURIComponent(t.category)}`;
+        try {
+          const playPayload = await fetchMiruroJson<MiruroPlayResponse>(
+            playUrl,
+            cfg.origin,
+            settings.timeoutMs,
+            settings.useWebViewSolver,
+            req.cancelToken
+          );
+          const extracted = extractMiruroPayload(playPayload, {
+            origin: cfg.origin,
+            upstreamProvider: t.provider,
+            category: t.category,
+            latencyMs: Date.now() - startedAt,
+          });
+          for (const s of extracted.sources) collector.emitSource(s);
+          for (const sub of extracted.subtitles) collector.emitSubtitle(sub);
+          for (const skip of extracted.skipMarkers) collector.emitSkip(skip);
+        } catch (err) {
+          if (err instanceof UpstreamError) {
+            collector.diag(err.code, "extract", err.message, {
+              server: t.provider,
+              url: playUrl,
+              httpStatus: err.status,
+              retryable: err.retryable,
+              hint: err.hint,
+            });
+          } else {
+            collector.diag("EXTRACTOR_BROKEN", "extract", String(err), {
+              server: t.provider,
+              url: playUrl,
+            });
+          }
+        }
+      },
+      req.cancelToken
+    );
+
+    return collector.finalize();
+  },
+});

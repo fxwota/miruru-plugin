@@ -1,88 +1,114 @@
-import type {
-  AnimeSummary,
-  EpisodeItem,
-  PlayCategory,
-  PluginApiV1,
-  PluginSettingField,
-  SearchContext,
-  StreamResult,
-} from "../plugin-api";
-import { getHost, readSettings } from "../../src/shared/host";
+import {
+  definePlugin,
+  type AnimeIdentity,
+  type AnimeSummary,
+  type EpisodeItem,
+  type InvocationContext,
+  type PluginSettingField,
+  type SearchRequest,
+  type StreamRequest,
+  type StreamResolutionResult,
+} from "../../sdk/v2";
+import { createStreamCollector } from "../../src/core/diagnostics";
+import { BROWSER_USER_AGENT, httpText, readSettings } from "../../src/core/host";
+import { rankSearchResults, resolveBestIdentityMatch } from "../../src/core/matcher";
+import { createStreamSource } from "../../src/core/streams";
 
 const DEFAULT_SETTINGS = {
   baseUrl: "https://example.invalid",
-  preferHighQuality: true,
+  timeoutMs: 12_000,
 };
 
-export const id = "template";
-export const version = "1.0.0";
+export default definePlugin({
+  apiVersion: 2,
+  id: "example-provider",
+  name: "Example Provider",
+  version: "1.0.0",
 
-export async function search(ctx: SearchContext): Promise<AnimeSummary[]> {
-  const host = getHost();
-  const settings = readSettings(DEFAULT_SETTINGS, ctx.settings);
-  const query = String(ctx.query || "").trim();
-  if (!query) return [];
+  getSettingsSchema(): PluginSettingField[] {
+    return [
+      {
+        key: "baseUrl",
+        label: "Base URL",
+        type: "text",
+        default: DEFAULT_SETTINGS.baseUrl,
+        group: "network",
+      },
+      {
+        key: "timeoutMs",
+        label: "Timeout (ms)",
+        type: "number",
+        default: DEFAULT_SETTINGS.timeoutMs,
+        min: 3_000,
+        max: 25_000,
+        group: "network",
+      },
+    ];
+  },
 
-  host.log("debug", `[${id}] search`, { query, baseUrl: settings.baseUrl });
-  // Replace with host.fetchText / host.fetchBytesBase64 + HTML or JSON parsing:
-  return [];
-}
+  async search(req: SearchRequest): Promise<AnimeSummary[]> {
+    const settings = readSettings(DEFAULT_SETTINGS, req.settings);
+    const res = await httpText(
+      `${settings.baseUrl}/api/search?q=${encodeURIComponent(req.query)}`,
+      {
+        headers: { "User-Agent": BROWSER_USER_AGENT },
+        timeoutMs: settings.timeoutMs,
+        cancelToken: req.cancelToken,
+      }
+    );
+    if (!res.ok || !res.body) return [];
+    const raw = JSON.parse(res.body) as Array<{ id: string; title: string; poster?: string }>;
+    return rankSearchResults(
+      req.query,
+      raw.map((r) => ({ id: r.id, title: r.title, poster: r.poster ?? null }))
+    );
+  },
 
-export async function getEpisodes(
-  animeId: string,
-  rawSettings?: Record<string, unknown>
-): Promise<EpisodeItem[]> {
-  const host = getHost();
-  const settings = readSettings(DEFAULT_SETTINGS, rawSettings);
-  if (!animeId) return [];
+  async resolveAnime(identity: AnimeIdentity, ctx?: InvocationContext): Promise<AnimeSummary | null> {
+    const results = await this.search({ query: identity.title, settings: ctx?.settings, cancelToken: ctx?.cancelToken });
+    return resolveBestIdentityMatch(identity, results);
+  },
 
-  host.log("debug", `[${id}] getEpisodes`, { animeId, baseUrl: settings.baseUrl });
-  return [];
-}
+  async getEpisodes(animeId: string, ctx?: InvocationContext): Promise<EpisodeItem[]> {
+    const settings = readSettings(DEFAULT_SETTINGS, ctx?.settings);
+    const res = await httpText(`${settings.baseUrl}/api/anime/${encodeURIComponent(animeId)}/episodes`, {
+      headers: { "User-Agent": BROWSER_USER_AGENT },
+      timeoutMs: settings.timeoutMs,
+      cancelToken: ctx?.cancelToken,
+    });
+    if (!res.ok || !res.body) return [];
+    const raw = JSON.parse(res.body) as Array<{ id: string; number: number; title?: string }>;
+    return raw.map((e) => ({ id: e.id, number: e.number, title: e.title ?? `Episode ${e.number}`, hasSub: true }));
+  },
 
-export async function getStreams(
-  episodeId: string,
-  category: PlayCategory = "sub",
-  rawSettings?: Record<string, unknown>
-): Promise<StreamResult> {
-  const host = getHost();
-  const settings = readSettings(DEFAULT_SETTINGS, rawSettings);
-  if (!episodeId) {
-    return { sources: [], subtitles: [], skipTimes: [] };
-  }
-
-  host.log("debug", `[${id}] getStreams`, { episodeId, category, settings });
-  return {
-    sources: [],
-    subtitles: [],
-    skipTimes: [],
-  };
-}
-
-export function onSettings(): PluginSettingField[] {
-  return [
-    {
-      key: "baseUrl",
-      label: "Base Origin URL",
-      type: "text",
-      default: DEFAULT_SETTINGS.baseUrl,
-    },
-    {
-      key: "preferHighQuality",
-      label: "Prefer Highest Quality",
-      type: "toggle",
-      default: DEFAULT_SETTINGS.preferHighQuality,
-    },
-  ];
-}
-
-const plugin: PluginApiV1 = {
-  id,
-  version,
-  search,
-  getEpisodes,
-  getStreams,
-  onSettings,
-};
-
-export default plugin;
+  async resolveStreams(req: StreamRequest): Promise<StreamResolutionResult> {
+    const collector = createStreamCollector(req.sink);
+    const settings = readSettings(DEFAULT_SETTINGS, req.settings);
+    const res = await httpText(`${settings.baseUrl}/api/episode/${encodeURIComponent(req.episodeId)}/streams`, {
+      headers: { "User-Agent": BROWSER_USER_AGENT },
+      timeoutMs: settings.timeoutMs,
+      cancelToken: req.cancelToken,
+    });
+    if (!res.ok || !res.body) {
+      collector.diag("UPSTREAM_DOWN", "extract", `Upstream returned HTTP ${res.status}`, {
+        httpStatus: res.status,
+        retryable: res.status >= 500,
+      });
+      return collector.finalize();
+    }
+    const raw = JSON.parse(res.body) as Array<{ url: string; quality?: string }>;
+    for (const item of raw) {
+      collector.emitSource(
+        createStreamSource({
+          url: item.url,
+          quality: item.quality || "auto",
+          provider: "example-provider",
+          server: "Primary",
+          category: req.category === "dub" ? "dub" : "sub",
+          headers: { "User-Agent": BROWSER_USER_AGENT, Referer: `${settings.baseUrl}/` },
+        })
+      );
+    }
+    return collector.finalize();
+  },
+});

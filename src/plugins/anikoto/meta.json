@@ -1,0 +1,28 @@
+{
+  "id": "anikoto",
+  "name": "Anikoto",
+  "description": "Fast sub & dub anime provider backed by MegaPlay & VidTube with soft VTT subtitles and intro/outro skip markers.",
+  "version": "2.0.0",
+  "author": "Miruru",
+  "homepage": "https://anikoto.cz",
+  "transport": "https",
+  "priority": 100,
+  "enabled": true,
+  "hasSettings": true,
+  "healthTier": "verified",
+  "supportedCategories": ["sub", "dub", "raw"],
+  "contentLanguage": ["en", "ja"],
+  "extractors": ["megaplay"],
+  "capabilities": {
+    "supportsCatalog": true,
+    "supportsSearch": true,
+    "supportsIdentityResolve": true,
+    "supportsEpisodes": true,
+    "supportsStreams": true,
+    "supportsProgressiveStreams": true,
+    "supportsSubtitles": true,
+    "supportsAssSubtitles": false,
+    "supportsSkipMarkers": true,
+    "requiresWebView": false
+  }
+}

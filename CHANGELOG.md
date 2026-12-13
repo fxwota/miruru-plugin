@@ -1,35 +1,35 @@
 # Changelog
 
-All notable changes to the Miruru OTA plugin repository will be documented in this file.
+All notable changes to the **Miruru Plugin Ecosystem** (`miruru-plugin`) are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [1.1.0] - 2026-12-13
+## [2.0.0] - 2026-12-13
 
 ### Added
-- Granular plugin `capabilities` flags (`supportsSearch`, `supportsEpisodes`, `supportsStreams`, `supportsSubtitles`, `supportsSkipTimes`) validated by `scripts/build.mjs` and published in `manifest.json`.
-- Shared extraction toolkit [`src/shared/extractors.ts`](src/shared/extractors.ts) providing `parseHlsMasterPlaylist`, `titleMatcher`, `subtitleDeduplicator`, and `streamSorter`.
-- Optional `anilistId` and `malId` hints on `SearchContext` in [`sdk/plugin-api.d.ts`](sdk/plugin-api.d.ts).
+- **Plugin API v2 (`sdk/v2/`)**: Progressive stream emission (`StreamSink.emit`), canonical AniList/MAL/Kitsu identity resolution (`AnimeIdentity` + `resolveAnime`), discovery catalogs (`getCatalogSections` / `getCatalog`), `inlinePlaylist` HLS support, multi-audio hints, `.ass`/`.vtt` subtitle + `fontUrls` metadata, and a 19-code typed `DiagnosticEvent` taxonomy eliminating silent failures.
+- **HostBridge v2 (`docs/HOST_BRIDGE_V2.md`)**: Native Android host specification covering HTTP/2 transport, AES-CBC/GCM/CTR + SHA/MD5/HMAC/PBKDF2 crypto, GZIP + XOR/GZIP decompression, Jsoup HTML querying, plugin-scoped TTL LRU cache, cooperative cancellation, and headless Android WebView Cloudflare challenge solver (`HostBridgeV2.webview`).
+- **QuickJS-Pure Core Engine (`src/core/`)**: Zero-dependency RFC 3986 URL parser, UTF-8/Base64/Base64URL/Hex/HTML-entity/SvelteKit-devalue codecs, season/cour/format/external-ID matcher, HLS master parser & absolute-URI rewriter, Media3/libass subtitle normalizer, per-origin circuit breakers, and cancellation-aware bounded concurrency.
+- **Shared Video-Host Extractors (`src/extractors/`)**: Reusable `megaplay` (MegaPlay/VidTube dynamic key scraping + AES-256-CBC), `krussdomi` (Cat-Player Astro island + strict `Origin`-only / no-`Referer` headers), `flixcloud` (pure-JS minimal WASM i32 interpreter + PBKDF2 + AES-CBC + XOR'd `inlinePlaylist` + `.ass` subs), and `vidcache` (direct multi-quality MP4).
+- **Multi-Provider Lineup (`src/plugins/`)**:
+  - `anikoto` (v2.0.0, verified): AJAX episodes + MegaPlay/VidTube 1080p HLS + `.vtt` subs + skip markers.
+  - `kickassanime` (v2.0.0, verified): Pure JSON API + parallel 1,000+ episode pagination + Krussdomi multi-audio 1080p HLS + 9+ `.vtt` subs.
+  - `animeheaven` (v2.0.0, verified): Ultra-fast HTML + cookie-gated `gate.php` direct MP4 with decoy filtering.
+  - `animegg` (v2.0.0, verified): SUB & DUB direct multi-quality MP4 via VidCache.
+  - `reanime` (v2.0.0, degraded): Native AniList/MAL IDs + SvelteKit devalue + FlixCloud `.ass` subs & chapters with honest CDN block diagnostics.
+  - `allanime` (v2.0.0, degraded): POST GraphQL + `tobeparsed` AES-256-GCM decryptor + explicit `ANTI_BOT_TOKEN_REQUIRED` diagnostics for `AA_CRYPTO_MISSING`.
+  - `miruro` (v2.0.0, residential_only): HTTP/2 + XOR/GZIP + WebView CF clearance + native AniList resolution ready for residential Android devices.
+- **Verification & Developer Tooling (`scripts/`)**: Real `quickjs-emscripten` WASM sandbox runner (`scripts/quickjs-sandbox.mjs`), Media3-faithful segment magic-byte verifier (`scripts/media-verifier.mjs`), QuickJS purity static leak scanner in `scripts/build.mjs`, and `npm run cli` (`scaffold`, `doctor`, `inspect`, `test`).
+- **Architecture & Authoring Docs (`docs/`)**: `ARCHITECTURE.md`, `HOST_BRIDGE_V2.md`, and `PLUGIN_AUTHORING_GUIDE.md`.
 
 ### Changed
-- **Miruro (`1.1.0`):** Faster origin failover with per-origin cooldowns, ID-aware search ranking, `streamSorter` integration, and merged episode + `/play` `skipTimes`.
-- **AllAnime (`1.1.0`):** Concurrent SUB/DUB and `clock.json` resolution with short per-source timeouts, HLS master playlist variant expansion, and movie single-episode fallback.
+- Upgraded `manifest.json` to `schemaVersion: 2` / `minHostApi: 2` with `healthTier`, `capabilities`, `extractors`, and jsDelivr + GitHub Raw mirrors.
+- Removed legacy v1 SDK (`sdk/plugin-api.d.ts`, `src/shared/*`, `scripts/host-mock.mjs`).
 
-## [1.0.0] - 2026-12-13
+## [1.1.0] - 2026-03-21
 
 ### Added
-- SDK contract [`sdk/plugin-api.d.ts`](sdk/plugin-api.d.ts) defining `HostBridgeV1`, `PluginApiV1`, and `RootManifestV1`.
-- Developer authoring guide [`sdk/PLUGIN_AUTHORING_GUIDE.md`](sdk/PLUGIN_AUTHORING_GUIDE.md) and starter scaffold under [`sdk/template/`](sdk/template/).
-- Automated ESM bundler and verifier [`scripts/build.mjs`](scripts/build.mjs) compiling `src/plugins/*/index.{ts,js}` to `dist/<id>.mjs`, validating SemVer 2.0.0 + Keep a Changelog 2.0.0, computing SHA-256 digests, and generating [`manifest.json`](manifest.json).
-- Local QuickJS simulator [`scripts/host-mock.mjs`](scripts/host-mock.mjs) supporting `node:http2` for `miruro.*`, zlib gunzip/XOR, AES-CBC/GCM, Base64, and `cheerio` CSS selection.
-- Shared QuickJS-safe utilities under [`src/shared/`](src/shared/) for host access, title matching, stream normalization, and cross-provider subtitle deduplication.
-- **Miruro (`1.0.0`):** Multi-origin failover (`miruro.cx`/`.bz`/`.to`), XOR(`"miruro/catalog"`)+gzip binary decoding, strict `limit=15` search, `/api/config`, `/episodes?limit=10000`, `/play` extraction with server priority ranking, embed filtering, subtitle deduplication (`.ass`/`.ssa`/`.vtt`/`.srt` + headers), and `skipTimes`.
-- **AllAnime (`1.0.0`):** GraphQL/JSON provider against `api.allanime.day` with `--` XOR-56 source decoding and `clock.json` resolution.
-- Offline and live test suites (`tests/sdk-contract.test.mjs`, `tests/providers.test.mjs`) and GitHub Actions CI workflow (`.github/workflows/build-and-verify.yml`).
-
-[Unreleased]: https://github.com/rawsilex/miruru-plugin/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/rawsilex/miruru-plugin/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/rawsilex/miruru-plugin/releases/tag/v1.0.0
+- Initial v1 OTA plugin ecosystem with Miruro and AllAnime providers.

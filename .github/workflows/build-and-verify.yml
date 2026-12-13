@@ -21,30 +21,5 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: TypeScript typecheck
-        run: npm run typecheck
-
-      - name: Build bundles & manifest.json
-        run: npm run build
-
-      - name: Verify manifest.json SHA-256 digests match dist/*.mjs
-        run: |
-          node --input-type=module -e '
-            import crypto from "node:crypto";
-            import fs from "node:fs";
-            const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
-            if (manifest.schemaVersion !== 1 || manifest.minHostApi !== 1) {
-              throw new Error("Invalid manifest schemaVersion/minHostApi");
-            }
-            for (const plugin of manifest.plugins) {
-              const bytes = fs.readFileSync(plugin.bundlePath);
-              const digest = crypto.createHash("sha256").update(bytes).digest("hex");
-              if (digest !== plugin.sha256) {
-                throw new Error(`SHA-256 mismatch for ${plugin.id}: expected ${plugin.sha256}, got ${digest}`);
-              }
-            }
-            console.log(`Verified ${manifest.plugins.length} plugin SHA-256 digests.`);
-          '
-
-      - name: Run SDK & provider tests
-        run: npm test
+      - name: TypeScript typecheck, build, QuickJS sandbox tests & doctor
+        run: npm run verify

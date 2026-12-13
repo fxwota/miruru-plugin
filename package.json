@@ -1,19 +1,22 @@
 {
   "name": "miruru-plugin",
-  "version": "1.1.0",
-  "description": "OTA plugin repository for the Miruru Android anime app",
+  "version": "2.0.0",
+  "description": "Miruru Plugin Ecosystem v2 — QuickJS OTA anime streaming plugins, shared extractors, and Android HostBridgeV2 contract",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/sdk-contract.test.mjs tests/providers.test.mjs",
-    "test:live": "LIVE_TESTS=1 node --test tests/providers.test.mjs",
+    "cli": "node scripts/cli.mjs",
+    "doctor": "node scripts/cli.mjs doctor",
+    "test": "node --test tests/core.test.mjs tests/sdk-v2.test.mjs tests/providers-offline.test.mjs",
+    "test:live": "LIVE_TESTS=1 node --test tests/providers-live.test.mjs",
     "typecheck": "tsc --noEmit",
-    "verify": "npm run typecheck && npm run build && npm test"
+    "verify": "npm run typecheck && npm run build && npm test && npm run doctor"
   },
   "devDependencies": {
     "cheerio": "^1.0.0",
     "esbuild": "^0.25.0",
+    "quickjs-emscripten": "^0.32.0",
     "typescript": "^5.8.2"
   },
   "engines": {
