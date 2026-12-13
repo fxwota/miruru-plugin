@@ -59,7 +59,7 @@ export const krussdomiExtractor: VideoExtractor = {
     const timeoutMs = input.timeoutMs ?? 12_000;
     const embedOrigin = getOrigin(input.embedUrl) || "https://krussdomi.com";
 
-    const res = await httpText(input.embedUrl, {
+    const reqOpts = {
       headers: {
         "User-Agent": BROWSER_USER_AGENT,
         Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
@@ -67,7 +67,12 @@ export const krussdomiExtractor: VideoExtractor = {
       },
       timeoutMs,
       cancelToken: input.cancelToken,
-    });
+    };
+
+    let res = await httpText(input.embedUrl, reqOpts);
+    if (!res.ok && (res.status === 0 || res.status >= 500)) {
+      res = await httpText(input.embedUrl, reqOpts);
+    }
 
     if (!res.ok || !res.body) {
       const classified = classifyHttpFailure(res);

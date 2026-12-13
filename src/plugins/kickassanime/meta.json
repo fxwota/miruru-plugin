@@ -2,7 +2,7 @@
   "id": "kickassanime",
   "name": "KickAssAnime",
   "description": "Pure JSON anime API backed by Krussdomi multi-audio 1080p HLS streams and 9+ soft VTT subtitle languages.",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "author": "Miruru",
   "homepage": "https://kaa.lt",
   "transport": "https",

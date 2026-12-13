@@ -206,7 +206,7 @@ export default definePlugin({
   apiVersion: 2,
   id: "allanime",
   name: "AllAnime",
-  version: "2.0.0",
+  version: "2.0.1",
 
   getSettingsSchema(): PluginSettingField[] {
     return [
@@ -398,17 +398,20 @@ export default definePlugin({
         req.cancelToken
       );
 
-      // Explicitly detect AllAnime's server-side AA_CRYPTO_MISSING anti-bot gate
-      const cryptoErr = gql.errors?.find((e) => (e.message || "").includes("AA_CRYPTO_MISSING"));
+      // Explicitly detect AllAnime's server-side anti-bot gates (AA_CRYPTO_MISSING / NEED_CAPTCHA)
+      const cryptoErr = gql.errors?.find((e) => {
+        const msg = e.message || "";
+        return msg.includes("AA_CRYPTO_MISSING") || msg.includes("NEED_CAPTCHA") || msg.includes("CAPTCHA");
+      });
       if (cryptoErr) {
         collector.diag(
           "ANTI_BOT_TOKEN_REQUIRED",
           "servers",
-          "AllAnime episode() rejected request with AA_CRYPTO_MISSING",
+          `AllAnime episode() rejected request with ${cryptoErr.message || "ANTI_BOT_TOKEN_REQUIRED"}`,
           {
             url: settings.apiUrl,
             retryable: false,
-            hint: "AllAnime enforces a dynamic client-signed anti-bot crypto header on episode queries; search & episodes remain operational.",
+            hint: "AllAnime enforces a dynamic client-signed anti-bot crypto/captcha gate on episode queries; search & episodes remain operational.",
           }
         );
         continue;

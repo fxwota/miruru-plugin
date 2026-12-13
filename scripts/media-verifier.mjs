@@ -59,21 +59,33 @@ async function fetchExactHeaders(url, headers, opts = {}) {
   }
   if (opts.range) reqHeaders["Range"] = opts.range;
 
-  const res = await fetch(url, {
-    method: "GET",
-    headers: reqHeaders,
-    redirect: "follow",
-    signal: AbortSignal.timeout(opts.timeoutMs ?? 12_000),
-  });
-  const buf = Buffer.from(await res.arrayBuffer());
-  return {
-    ok: res.ok,
-    status: res.status,
-    url: res.url || url,
-    contentType: res.headers.get("content-type") || "",
-    buf,
-    elapsedMs: Date.now() - startedAt,
-  };
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: reqHeaders,
+      redirect: "follow",
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 12_000),
+    });
+    const buf = Buffer.from(await res.arrayBuffer());
+    return {
+      ok: res.ok,
+      status: res.status,
+      url: res.url || url,
+      contentType: res.headers.get("content-type") || "",
+      buf,
+      elapsedMs: Date.now() - startedAt,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      url,
+      contentType: "",
+      buf: Buffer.alloc(0),
+      elapsedMs: Date.now() - startedAt,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 /**

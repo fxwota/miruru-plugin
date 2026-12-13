@@ -341,15 +341,84 @@ test("Offline QuickJS: Miruro solves Cloudflare via HostBridgeV2.webview and dec
         };
       }
       if (url.endsWith("/api/config")) {
-        return okText(url, JSON.stringify({ apiBase: "https://www.miruro.cx/api" }));
+        return okText(
+          url,
+          JSON.stringify({
+            providerOrder: ["icarus", "anikoto", "kickassanime", "aniwaves"],
+            streaming: { icarus: { label: "sun" } },
+          })
+        );
       }
-      if (url.includes("/api/play?")) {
+      if (url.includes("/api/v1/anime?q=")) {
+        assert.ok(url.includes("limit=15"), "Miruro search must strictly pass limit=15");
+        assert.equal(opts.headers["Origin"], undefined, "Same-origin Miruro GET must NOT send Origin");
+        assert.equal(opts.headers["Sec-Fetch-Site"], "same-origin");
         return okBytes(
           url,
           encodeMiruroWire({
-            streams: [{ url: "https://icarus.cdn.test/ep1/master.m3u8", quality: "1080p", server: "Icarus-1" }],
-            subtitles: [{ url: "https://icarus.cdn.test/ep1/en.ass", lang: "en", label: "English", default: true }],
-            intro: { start: 10, end: 100 },
+            data: [
+              {
+                id: "miruro-frieren-154587",
+                title: { english: "Frieren: Beyond Journey's End", romaji: "Sousou no Frieren" },
+                format: "TV",
+                season_year: 2023,
+                episode_count: 28,
+                external_ids: { anilist: ["154587"] },
+              },
+            ],
+          })
+        );
+      }
+      if (url.includes("/episodes/1/play")) {
+        return okBytes(
+          url,
+          encodeMiruroWire({
+            episode_number: 1,
+            tracks: [
+              {
+                track: "ssub",
+                providers: [
+                  {
+                    provider: "icarus",
+                    intro: { start: 10, end: 100 },
+                    subtitles: [
+                      {
+                        file: "https://icarus.cdn.test/ep1/en.jpeg",
+                        language: "en",
+                        label: "English",
+                        format: "ass",
+                        default: true,
+                      },
+                    ],
+                    servers: [
+                      {
+                        server: "Icarus-1",
+                        headers: { Referer: "https://icarus.cdn.test/", Origin: "https://icarus.cdn.test" },
+                        streams: [{ url: "https://icarus.cdn.test/ep1/master.m3u8", format: "hls", quality: "1080p" }],
+                      },
+                    ],
+                  },
+                  {
+                    provider: "kickassanime",
+                    subtitles: [
+                      {
+                        file: "https://subst.krussdomi.com/tha.vtt",
+                        language: "tha",
+                        label: "Thai",
+                        format: "vtt",
+                      },
+                    ],
+                    servers: [
+                      {
+                        server: "Vid",
+                        headers: { Referer: "https://krussdomi.com/" },
+                        streams: [{ url: "https://hls.krussdomi.com/master.m3u8", format: "hls", quality: "1080p" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
           })
         );
       }
@@ -358,27 +427,28 @@ test("Offline QuickJS: Miruro solves Cloudflare via HostBridgeV2.webview and dec
   });
 
   try {
-    // Native AniList identity resolution requires zero search roundtrips!
+    const searchLimited = await qjs.search({ query: "Frieren", limit: 5 });
+    assert.equal(searchLimited.length, 1);
+
     const identityMatch = await qjs.resolveAnime({
       title: "Frieren",
       externalIds: { anilist: 154587 },
     });
-    assert.equal(identityMatch.id, "154587");
-    assert.equal(identityMatch.matchScore, 1000);
+    assert.equal(identityMatch.id, "miruro-frieren-154587");
+    assert.equal(identityMatch.externalIds.anilist, 154587);
 
-    const epPayload = JSON.stringify({
-      anilistId: "154587",
-      ep: 1,
-      sub: [{ provider: "icarus", epId: "icarus-ep-1" }],
-      dub: [],
-    });
-    const res = await qjs.resolveStreams({ episodeId: epPayload, category: "sub" });
+    const res = await qjs.resolveStreams({ episodeId: "miruro-frieren-154587::1", category: "sub" });
 
     assert.equal(webViewInvocations, 1, "WebView solver must be called once and cached");
-    assert.equal(res.sources.length, 1);
+    assert.equal(res.sources.length, 2);
     assert.equal(res.sources[0].url, "https://icarus.cdn.test/ep1/master.m3u8");
-    assert.equal(res.subtitles.length, 1);
+    const kaaSource = res.sources.find((s) => s.provider === "kickassanime");
+    assert.ok(kaaSource, "Miruro must include kickassanime server");
+    assert.equal(kaaSource.headers.Referer, undefined, "Miruro kickassanime stream must strip Referer");
+    assert.equal(kaaSource.headers.Origin, "https://krussdomi.com", "Miruro kickassanime stream must set Origin");
+    assert.equal(res.subtitles.length, 2);
     assert.equal(res.subtitles[0].format, "ass");
+    assert.equal(res.subtitles[1].language, "th");
     assert.equal(res.skipMarkers.length, 1);
   } finally {
     qjs.dispose();

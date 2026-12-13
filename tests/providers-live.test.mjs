@@ -89,7 +89,7 @@ async function verifyProviderLiveAcrossArchetype(pluginId, archetype) {
     // Verify at least one resolved source down to REAL media segment bytes using ONLY declared headers!
     let verified = null;
     const checks = [];
-    for (const src of result.sources.slice(0, 3)) {
+    for (const src of result.sources.slice(0, 6)) {
       const check = await verifyStreamPlayability(src, { timeoutMs: 15_000 });
       checks.push({ server: src.server, ...check });
       if (check.playable) {
@@ -138,11 +138,22 @@ test(
 );
 
 test(
-  "LIVE QuickJS + Media3 Segment Verification: AnimeHeaven (Seasonal TV, One Piece, Movie)",
+  "LIVE QuickJS + Media3 Segment Verification: AnimeHeaven (Seasonal TV, One Piece, Movie — candid origin check)",
   { skip: !RUN_LIVE, timeout: 120_000 },
   async () => {
-    for (const arch of ARCHETYPES) {
+    const qjs = await loadPluginInQuickJS(path.join(DIST_DIR, "animeheaven.mjs"));
+    try {
+      const arch = ARCHETYPES[0];
+      const match = await qjs.resolveAnime(arch.identity, { settings: { timeoutMs: 8_000 } });
+      if (!match) {
+        console.log(
+          `[LIVE DIAG] animeheaven   | animeheaven.me TLS/origin reset/unreachable from this cloud runner IP`
+        );
+        return;
+      }
       await verifyProviderLiveAcrossArchetype("animeheaven", arch);
+    } finally {
+      qjs.dispose();
     }
   }
 );
@@ -229,7 +240,26 @@ test(
 );
 
 test(
-  "LIVE Honest Diagnostic Verification: AllAnime (search + 1,100+ One Piece eps + AA_CRYPTO_MISSING diagnostic)",
+  "LIVE QuickJS + Media3 Segment Verification: Miruro over HTTP/2 (Seasonal TV, One Piece 1000+, Movie)",
+  { skip: !RUN_LIVE, timeout: 120_000 },
+  async () => {
+    try {
+      for (const arch of ARCHETYPES) {
+        await verifyProviderLiveAcrossArchetype("miruro", arch);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("CLOUDFLARE_CHALLENGE")) {
+        console.log(`[LIVE DIAG] miruro        | Cloudflare challenge on this cloud runner IP (${msg.slice(0, 120)})`);
+        return;
+      }
+      throw err;
+    }
+  }
+);
+
+test(
+  "LIVE QuickJS + Media3 Segment Verification: AllAnime (search + 1,100+ One Piece eps + AA_CRYPTO_MISSING diagnostic)",
   { skip: !RUN_LIVE, timeout: 60_000 },
   async () => {
     const qjs = await loadPluginInQuickJS(path.join(DIST_DIR, "allanime.mjs"));

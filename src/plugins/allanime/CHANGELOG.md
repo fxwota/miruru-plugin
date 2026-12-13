@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-13
+
+### Fixed
+- Emits `ANTI_BOT_TOKEN_REQUIRED` diagnostics when AllAnime GraphQL `episode()` rejects with `NEED_CAPTCHA` in addition to `AA_CRYPTO_MISSING`.
+
 ## [2.0.0] - 2026-12-13
 
 ### Changed

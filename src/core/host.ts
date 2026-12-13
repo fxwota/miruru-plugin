@@ -8,7 +8,7 @@ import type {
 } from "../../sdk/v2";
 
 export const BROWSER_USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
 export function getHost(): HostBridgeV2 {
   const host = globalThis.MiruruHost;
@@ -54,21 +54,40 @@ export function buildBrowserHeaders(
   extra: Record<string, string> = {}
 ): Record<string, string> {
   const cleanOrigin = origin.replace(/\/+$/, "");
-  return {
+  const headers: Record<string, string> = {
     "User-Agent": BROWSER_USER_AGENT,
-    Accept: "application/json, text/plain, */*",
+    Accept: "*/*",
     "Accept-Language": "en-US,en;q=0.9",
-    Referer: `${cleanOrigin}/`,
-    Origin: cleanOrigin,
-    ...extra,
+    "Sec-CH-UA": '"Chromium";v="134", "Not:A-Brand";v="24", "Google Chrome";v="134"',
+    "Sec-CH-UA-Mobile": "?0",
+    "Sec-CH-UA-Platform": '"Windows"',
   };
+  if (cleanOrigin) {
+    headers["Referer"] = `${cleanOrigin}/`;
+    headers["Sec-Fetch-Dest"] = "empty";
+    headers["Sec-Fetch-Mode"] = "cors";
+    headers["Sec-Fetch-Site"] = "same-origin";
+  }
+  for (const [k, v] of Object.entries(extra)) {
+    if (v !== undefined && v !== "") {
+      headers[k] = v;
+    }
+  }
+  return headers;
 }
 
 export function isCloudflareChallenge(res: HostHttpResponse): boolean {
   const mitigated = getHeader(res.headers, "cf-mitigated").toLowerCase();
   if (mitigated.includes("challenge")) return true;
   if (res.status !== 403 && res.status !== 503) return false;
-  const body = res.body || "";
+  let body = res.body || "";
+  if (!body && res.bodyBase64) {
+    try {
+      body = globalThis.MiruruHost?.crypto.base64DecodeToUtf8(res.bodyBase64) ?? "";
+    } catch {
+      body = "";
+    }
+  }
   return (
     body.includes("Just a moment...") ||
     body.includes("Attention Required! | Cloudflare") ||
@@ -173,13 +192,16 @@ export async function setCachedJson(key: string, value: unknown, ttlMs: number):
  */
 export async function solveChallengeCached(
   origin: string,
-  options: WebViewChallengeOptions = {},
+  options: WebViewChallengeOptions & { forceRefresh?: boolean } = {},
   cacheTtlMs = 20 * 60_000
 ): Promise<{ cookieHeader: string; userAgent: string } | null> {
   const cleanOrigin = origin.replace(/\/+$/, "");
   const cacheKey = `cf_clearance:${cleanOrigin}`;
-  const cached = await getCachedJson<{ cookieHeader: string; userAgent: string }>(cacheKey);
-  if (cached?.cookieHeader) return cached;
+  const { forceRefresh, ...challengeOpts } = options;
+  if (!forceRefresh) {
+    const cached = await getCachedJson<{ cookieHeader: string; userAgent: string }>(cacheKey);
+    if (cached?.cookieHeader) return cached;
+  }
 
   const host = getHost();
   if (!host.webview || !host.webview.available) {
@@ -189,7 +211,7 @@ export async function solveChallengeCached(
   const solved: WebViewChallengeResult = await host.webview.solveChallenge(cleanOrigin, {
     timeoutMs: 15_000,
     waitForCookie: "cf_clearance",
-    ...options,
+    ...challengeOpts,
   });
 
   if (!solved.ok || !solved.cookieHeader) {

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-13
+
+### Fixed
+- **Miruro (`2.0.1`)**: Switched to the live `/api/v1/anime` and `/episodes/{ep}/play` contract with strict `limit=15` search, `.cx`/`.bz`/`.to` failover, `Chrome/134` `Sec-CH-UA*`/`Sec-Fetch-*` headers without `Origin` on same-origin GETs, `Origin`-only header normalization for embedded `kickassanime` streams, `.ass` format inference on non-`.ass` URLs, and stale `cf_clearance` refresh via `HostBridgeV2.webview`.
+- **KickAssAnime (`2.0.1`)**: Added a single retry on transient `krussdomi` player socket/5xx errors.
+- **AllAnime (`2.0.1`)**: Mapped GraphQL `NEED_CAPTCHA` gates to `ANTI_BOT_TOKEN_REQUIRED` alongside `AA_CRYPTO_MISSING`.
+- **Core & Build (`src/core/`, `scripts/`)**: Updated `buildBrowserHeaders` (`Chrome/134`, `Sec-Fetch-Site: same-origin`), base64-body Cloudflare detection, subtitle language/format normalization, and `rawsilex/miruru-plugin` OTA manifest URLs.
+
 ## [2.0.0] - 2026-12-13
 
 ### Added

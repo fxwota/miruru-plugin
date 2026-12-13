@@ -13,7 +13,7 @@ const MANIFEST_PATH = path.join(ROOT_DIR, "manifest.json");
 const ROOT_PKG_PATH = path.join(ROOT_DIR, "package.json");
 const ROOT_CHANGELOG_PATH = path.join(ROOT_DIR, "CHANGELOG.md");
 
-const REPO_SLUG = process.env.MIRURU_REPO_SLUG || "miruru-app/miruru-plugin";
+const REPO_SLUG = process.env.MIRURU_REPO_SLUG || "rawsilex/miruru-plugin";
 const REPO_BRANCH = process.env.MIRURU_REPO_BRANCH || "main";
 
 const SEMVER_RE =

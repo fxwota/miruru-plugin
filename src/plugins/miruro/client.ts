@@ -25,8 +25,8 @@ const CONFIG_TTL_MS = 15 * 60_000;
 
 export interface MiruroConfig {
   origin: string;
-  apiBase: string;
-  searchBase?: string;
+  streaming?: Record<string, { label?: string; visible?: boolean }>;
+  providerOrder?: string[];
 }
 
 export function resolveOriginList(preferredOrigin?: string): string[] {
@@ -47,13 +47,15 @@ export function resolveOriginList(preferredOrigin?: string): string[] {
 async function requestWithCloudflareFallback(
   url: string,
   origin: string,
-  opts: { binary?: boolean; timeoutMs: number; cancelToken?: string; useWebView?: boolean }
+  opts: { binary?: boolean; timeoutMs: number; cancelToken?: string; useWebView?: boolean; accept?: string }
 ) {
   const clearanceKey = `cf_clearance:${origin}`;
   const cachedClearance = await getCachedJson<{ cookieHeader: string; userAgent: string }>(clearanceKey);
   const makeHeaders = (clearance?: { cookieHeader: string; userAgent: string } | null): Record<string, string> => {
     const base = buildBrowserHeaders(origin, {
       "User-Agent": clearance?.userAgent || BROWSER_USER_AGENT,
+      "Sec-Fetch-Site": "same-origin",
+      ...(opts.accept ? { Accept: opts.accept } : {}),
     });
     if (clearance?.cookieHeader) {
       base["Cookie"] = clearance.cookieHeader;
@@ -78,7 +80,10 @@ async function requestWithCloudflareFallback(
 
   let res = await doFetch(cachedClearance);
   if (isCloudflareChallenge(res) && opts.useWebView !== false) {
-    const solved = await solveChallengeCached(origin, { timeoutMs: 15_000 });
+    const solved = await solveChallengeCached(origin, {
+      timeoutMs: 15_000,
+      forceRefresh: Boolean(cachedClearance?.cookieHeader),
+    });
     if (solved) {
       res = await doFetch(solved);
     }
@@ -99,24 +104,32 @@ export async function getMiruroConfig(
     const circuitKey = `miruro:${origin}`;
     if (isCircuitOpen(circuitKey)) continue;
 
-    const cacheKey = `miruro:config:${origin}`;
+    const cacheKey = `miruro:config:v2:${origin}`;
     const cached = await getCachedJson<MiruroConfig>(cacheKey);
-    if (cached?.apiBase) return cached;
+    if (cached?.origin) return cached;
 
     const res = await requestWithCloudflareFallback(`${origin}/api/config`, origin, {
-      timeoutMs,
+      timeoutMs: Math.min(timeoutMs, 4500),
       useWebView,
       cancelToken,
     });
 
     if (res.ok && res.body) {
       try {
-        const json = JSON.parse(res.body) as Record<string, unknown>;
-        const apiBase = String(json["apiBase"] || json["apiUrl"] || `${origin}/api`).replace(/\/+$/, "");
-        const cfg: MiruroConfig = { origin, apiBase };
-        recordCircuitSuccess(circuitKey);
-        await setCachedJson(cacheKey, cfg, CONFIG_TTL_MS);
-        return cfg;
+        const json = JSON.parse(res.body) as {
+          streaming?: Record<string, { label?: string; visible?: boolean }>;
+          providerOrder?: string[];
+        };
+        if (json && typeof json === "object" && (json.streaming || json.providerOrder)) {
+          const cfg: MiruroConfig = {
+            origin,
+            streaming: json.streaming,
+            providerOrder: json.providerOrder,
+          };
+          recordCircuitSuccess(circuitKey);
+          await setCachedJson(cacheKey, cfg, CONFIG_TTL_MS);
+          return cfg;
+        }
       } catch {
         // Fallback to SSR HTML config below
       }
@@ -124,18 +137,25 @@ export async function getMiruroConfig(
 
     // SSR fallback: window.__SSR_CONFIG__
     const htmlRes = await requestWithCloudflareFallback(`${origin}/`, origin, {
-      timeoutMs,
+      timeoutMs: Math.min(timeoutMs, 4500),
       useWebView,
       cancelToken,
+      accept: "text/html,application/xhtml+xml,*/*;q=0.8",
     });
 
     if (htmlRes.ok && htmlRes.body) {
       const ssrMatch = htmlRes.body.match(/window\.__SSR_CONFIG__\s*=\s*(\{[\s\S]*?\});/);
       if (ssrMatch?.[1]) {
         try {
-          const parsed = JSON.parse(ssrMatch[1]) as Record<string, unknown>;
-          const apiBase = String(parsed["apiBase"] || parsed["apiUrl"] || `${origin}/api`).replace(/\/+$/, "");
-          const cfg: MiruroConfig = { origin, apiBase };
+          const parsed = JSON.parse(ssrMatch[1]) as {
+            streaming?: Record<string, { label?: string; visible?: boolean }>;
+            providerOrder?: string[];
+          };
+          const cfg: MiruroConfig = {
+            origin,
+            streaming: parsed.streaming,
+            providerOrder: parsed.providerOrder,
+          };
           recordCircuitSuccess(circuitKey);
           await setCachedJson(cacheKey, cfg, CONFIG_TTL_MS);
           return cfg;
@@ -146,14 +166,18 @@ export async function getMiruroConfig(
     }
 
     recordCircuitFailure(circuitKey, { threshold: 2, cooldownMs: 60_000 });
-    const classified = classifyHttpFailure(res);
-    lastError = new UpstreamError(`Miruro config failed on ${origin} (HTTP ${res.status})`, {
-      code: isCloudflareChallenge(res) ? "CLOUDFLARE_CHALLENGE" : classified.code,
-      status: res.status,
-      url: `${origin}/api/config`,
-      retryable: classified.retryable,
-      hint: classified.hint,
-    });
+    const failingRes = res.ok ? htmlRes : res;
+    const classified = classifyHttpFailure(failingRes);
+    lastError = new UpstreamError(
+      `Miruro config failed [${classified.code}] on ${origin} (HTTP ${failingRes.status})`,
+      {
+        code: isCloudflareChallenge(failingRes) ? "CLOUDFLARE_CHALLENGE" : classified.code,
+        status: failingRes.status,
+        url: `${origin}/api/config`,
+        retryable: classified.retryable,
+        hint: classified.hint,
+      }
+    );
   }
 
   throw (
@@ -167,62 +191,86 @@ export async function getMiruroConfig(
 }
 
 /**
- * Fetches a Miruro API endpoint and transparently decodes either plain JSON
- * or Miruro's binary `XOR("miruro/catalog") + GZIP` wire envelope.
+ * Fetches a Miruro API endpoint across healthy origins with failover and transparently
+ * decodes plain JSON or Miruro's binary `XOR("miruro/catalog") + GZIP` wire envelope.
  */
 export async function fetchMiruroJson<T>(
-  url: string,
-  origin: string,
+  path: string,
+  preferredOrigin: string | undefined,
   timeoutMs: number,
   useWebView: boolean,
   cancelToken?: string
-): Promise<T> {
-  const res = await requestWithCloudflareFallback(url, origin, {
-    binary: true,
-    timeoutMs,
-    useWebView,
-    cancelToken,
-  });
-
-  if (!res.ok) {
-    const host = getHost();
-    let preview = "";
-    try {
-      preview = res.bodyBase64 ? host.crypto.base64DecodeToUtf8(res.bodyBase64) : res.body;
-    } catch {
-      preview = "";
-    }
-    const synthetic = { ...res, body: preview };
-    const classified = classifyHttpFailure(synthetic);
-    throw new UpstreamError(`Miruro API returned HTTP ${res.status} for ${url}`, {
-      code: classified.code,
-      status: res.status,
-      url,
-      retryable: classified.retryable,
-      hint: classified.hint,
-    });
-  }
-
+): Promise<{ data: T; origin: string; elapsedMs: number }> {
+  const origins = resolveOriginList(preferredOrigin);
+  let lastError: UpstreamError | null = null;
   const host = getHost();
-  const payloadB64 = res.bodyBase64;
-  if (!payloadB64) {
-    return JSON.parse(res.body) as T;
-  }
 
-  // First try plain UTF-8 JSON (some Miruro endpoints respond unencoded)
-  try {
-    const utf8 = host.crypto.base64DecodeToUtf8(payloadB64);
-    const trimmed = utf8.trimStart();
-    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      return JSON.parse(trimmed) as T;
+  for (const origin of origins) {
+    const circuitKey = `miruro:${origin}`;
+    if (isCircuitOpen(circuitKey)) continue;
+
+    const url = `${origin}${path}`;
+    const res = await requestWithCloudflareFallback(url, origin, {
+      binary: true,
+      timeoutMs,
+      useWebView,
+      cancelToken,
+    });
+
+    if (!res.ok) {
+      let preview = "";
+      try {
+        preview = res.bodyBase64 ? host.crypto.base64DecodeToUtf8(res.bodyBase64) : res.body;
+      } catch {
+        preview = "";
+      }
+      const synthetic = { ...res, body: preview };
+      const classified = classifyHttpFailure(synthetic);
+      const canFailover =
+        classified.retryable || res.status === 0 || res.status === 403 || res.status === 429 || res.status >= 500;
+      const err = new UpstreamError(`Miruro API [${classified.code}] HTTP ${res.status} for ${url}`, {
+        code: classified.code,
+        status: res.status,
+        url,
+        retryable: canFailover,
+        hint: classified.hint,
+      });
+      if (canFailover) {
+        recordCircuitFailure(circuitKey, { threshold: 2, cooldownMs: 60_000 });
+        lastError = err;
+        continue;
+      }
+      throw err;
     }
-  } catch {
-    // Expected for XOR+GZIP binary payloads
+
+    recordCircuitSuccess(circuitKey);
+    const payloadB64 = res.bodyBase64;
+    if (!payloadB64) {
+      return { data: JSON.parse(res.body) as T, origin, elapsedMs: res.elapsedMs };
+    }
+
+    // First try plain UTF-8 JSON (some Miruro endpoints respond unencoded)
+    try {
+      const utf8 = host.crypto.base64DecodeToUtf8(payloadB64);
+      const trimmed = utf8.trimStart();
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+        return { data: JSON.parse(trimmed) as T, origin, elapsedMs: res.elapsedMs };
+      }
+    } catch {
+      // Expected for XOR+GZIP binary payloads
+    }
+
+    const decoded = await host.compress.xorAndGunzipToUtf8(payloadB64, MIRURO_XOR_KEY);
+    return { data: JSON.parse(decoded) as T, origin, elapsedMs: res.elapsedMs };
   }
 
-  // Decode XOR("miruro/catalog") + GZIP via native HostBridgeV2.compress
-  const decoded = await host.compress.xorAndGunzipToUtf8(payloadB64, MIRURO_XOR_KEY);
-  return JSON.parse(decoded) as T;
+  throw (
+    lastError ??
+    new UpstreamError(`All Miruro origins failed for ${path}`, {
+      code: "UPSTREAM_DOWN",
+      retryable: true,
+    })
+  );
 }
 
 export function isEmbedLikeUrl(url: string): boolean {

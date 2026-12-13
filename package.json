@@ -1,6 +1,6 @@
 {
   "name": "miruru-plugin",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Miruru Plugin Ecosystem v2 — QuickJS OTA anime streaming plugins, shared extractors, and Android HostBridgeV2 contract",
   "private": true,
   "type": "module",

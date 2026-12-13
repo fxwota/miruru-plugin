@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-13
+
+### Fixed
+- Retries transient socket or 5xx responses once when fetching `krussdomi` cat-player embeds.
+
 ## [2.0.0] - 2026-12-13
 
 ### Added

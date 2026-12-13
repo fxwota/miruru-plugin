@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "minHostApi": 2,
-  "generatedBy": "miruru-plugin@2.0.0",
+  "generatedBy": "miruru-plugin@2.0.1",
   "repository": {
-    "slug": "miruru-app/miruru-plugin",
+    "slug": "rawsilex/miruru-plugin",
     "branch": "main"
   },
   "metadataConfig": {
@@ -50,21 +50,21 @@
         "requiresWebView": false
       },
       "apiVersion": 2,
-      "sha256": "8c5a603f4c730552817874f44d2e19c11553af96d1d59746478375676b17b383",
-      "sizeBytes": 30042,
+      "sha256": "b897f6b663f02c0fbb340f89cf15ba0dc17d9a70a23fd2877dc4a40312cc3dfa",
+      "sizeBytes": 30359,
       "bundlePath": "dist/anikoto.mjs",
-      "url": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/anikoto.mjs",
+      "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/anikoto.mjs",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/miruru-app/miruru-plugin@main/dist/anikoto.mjs",
-        "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/anikoto.mjs"
+        "https://cdn.jsdelivr.net/gh/rawsilex/miruru-plugin@main/dist/anikoto.mjs",
+        "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/anikoto.mjs"
       ],
-      "changelogUrl": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/src/plugins/anikoto/CHANGELOG.md"
+      "changelogUrl": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/src/plugins/anikoto/CHANGELOG.md"
     },
     {
       "id": "kickassanime",
       "name": "KickAssAnime",
       "description": "Pure JSON anime API backed by Krussdomi multi-audio 1080p HLS streams and 9+ soft VTT subtitle languages.",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "author": "Miruru",
       "homepage": "https://kaa.lt",
       "transport": "https",
@@ -103,21 +103,21 @@
         "requiresWebView": false
       },
       "apiVersion": 2,
-      "sha256": "7cc4c99e2196b2f50e3acfa1e92d79984b1755b78bf758ead1b49b3aacd1050d",
-      "sizeBytes": 24523,
+      "sha256": "337d5bf1e1b7634acbc2a46395d4109dce43590ddf42fabdb74b14236f4acb58",
+      "sizeBytes": 24908,
       "bundlePath": "dist/kickassanime.mjs",
-      "url": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/kickassanime.mjs",
+      "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/kickassanime.mjs",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/miruru-app/miruru-plugin@main/dist/kickassanime.mjs",
-        "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/kickassanime.mjs"
+        "https://cdn.jsdelivr.net/gh/rawsilex/miruru-plugin@main/dist/kickassanime.mjs",
+        "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/kickassanime.mjs"
       ],
-      "changelogUrl": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/src/plugins/kickassanime/CHANGELOG.md"
+      "changelogUrl": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/src/plugins/kickassanime/CHANGELOG.md"
     },
     {
       "id": "miruro",
       "name": "Miruro",
       "description": "Multi-upstream anime aggregator (Icarus, Anikoto, KickAssAnime, Aniwaves) with HTTP/2, XOR+GZIP decoding, .ass subtitles, and Android WebView Cloudflare solver.",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "author": "Miruru",
       "homepage": "https://www.miruro.cx",
       "transport": "http2",
@@ -147,15 +147,15 @@
         "requiresWebView": true
       },
       "apiVersion": 2,
-      "sha256": "8242548437f7a15c694105c062deb1f07b97df1fef8e9ee462eb3c8951354d0f",
-      "sizeBytes": 23635,
+      "sha256": "e38a77bb7daad3c35fbbd31b4f40eef4c0242162dcb217ae6a0a14de7403d6c3",
+      "sizeBytes": 42278,
       "bundlePath": "dist/miruro.mjs",
-      "url": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/miruro.mjs",
+      "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/miruro.mjs",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/miruru-app/miruru-plugin@main/dist/miruro.mjs",
-        "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/miruro.mjs"
+        "https://cdn.jsdelivr.net/gh/rawsilex/miruru-plugin@main/dist/miruro.mjs",
+        "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/miruro.mjs"
       ],
-      "changelogUrl": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/src/plugins/miruro/CHANGELOG.md"
+      "changelogUrl": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/src/plugins/miruro/CHANGELOG.md"
     },
     {
       "id": "animeheaven",
@@ -190,15 +190,15 @@
         "requiresWebView": false
       },
       "apiVersion": 2,
-      "sha256": "e6c1b176c417558b4cf46f30e7b4ae362fb55227cd4320628971b61702b92047",
-      "sizeBytes": 15425,
+      "sha256": "5c1b2bb3564fc1aa37364e2cefc877b66df60110b77bee4aecf16ebae0060ff7",
+      "sizeBytes": 15529,
       "bundlePath": "dist/animeheaven.mjs",
-      "url": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/animeheaven.mjs",
+      "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/animeheaven.mjs",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/miruru-app/miruru-plugin@main/dist/animeheaven.mjs",
-        "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/animeheaven.mjs"
+        "https://cdn.jsdelivr.net/gh/rawsilex/miruru-plugin@main/dist/animeheaven.mjs",
+        "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/animeheaven.mjs"
       ],
-      "changelogUrl": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/src/plugins/animeheaven/CHANGELOG.md"
+      "changelogUrl": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/src/plugins/animeheaven/CHANGELOG.md"
     },
     {
       "id": "animegg",
@@ -236,15 +236,15 @@
         "requiresWebView": false
       },
       "apiVersion": 2,
-      "sha256": "80d850dae23265cdd16a6a18d41ef860fe9243c5c6c660f151dd4d817fde1267",
-      "sizeBytes": 17711,
+      "sha256": "25af4ac4ef9bcfbd0c5aff936ee97a14faa29b857d867642bdb35cfa2aaa3e38",
+      "sizeBytes": 17815,
       "bundlePath": "dist/animegg.mjs",
-      "url": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/animegg.mjs",
+      "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/animegg.mjs",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/miruru-app/miruru-plugin@main/dist/animegg.mjs",
-        "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/animegg.mjs"
+        "https://cdn.jsdelivr.net/gh/rawsilex/miruru-plugin@main/dist/animegg.mjs",
+        "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/animegg.mjs"
       ],
-      "changelogUrl": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/src/plugins/animegg/CHANGELOG.md"
+      "changelogUrl": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/src/plugins/animegg/CHANGELOG.md"
     },
     {
       "id": "reanime",
@@ -282,21 +282,21 @@
         "requiresWebView": false
       },
       "apiVersion": 2,
-      "sha256": "7aa0ed6a8d8d8aa1a1d67ca94966668b254c23bedf3cabef4a9379768df80868",
-      "sizeBytes": 38373,
+      "sha256": "aebd933f33f76921c0b41d39109ac542db4bdcd1a1d8b9f8eeecebe1163f499f",
+      "sizeBytes": 38691,
       "bundlePath": "dist/reanime.mjs",
-      "url": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/reanime.mjs",
+      "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/reanime.mjs",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/miruru-app/miruru-plugin@main/dist/reanime.mjs",
-        "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/reanime.mjs"
+        "https://cdn.jsdelivr.net/gh/rawsilex/miruru-plugin@main/dist/reanime.mjs",
+        "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/reanime.mjs"
       ],
-      "changelogUrl": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/src/plugins/reanime/CHANGELOG.md"
+      "changelogUrl": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/src/plugins/reanime/CHANGELOG.md"
     },
     {
       "id": "allanime",
       "name": "AllAnime",
       "description": "GraphQL anime provider with tobeparsed AES-256-GCM decryption, clock.json resolution, and explicit AA_CRYPTO_MISSING telemetry.",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "author": "Miruru",
       "homepage": "https://allmanga.to",
       "transport": "https",
@@ -327,15 +327,15 @@
         "requiresWebView": false
       },
       "apiVersion": 2,
-      "sha256": "12f6d394899a735bd00d774e8d9d0373e1fe804e2241b3326b468d5fc2405678",
-      "sizeBytes": 22818,
+      "sha256": "b805e7f0aeb4cc2bf42de1ca7e9cd36ed2b66b2bd8472b4ee9b8a88da6d400e2",
+      "sizeBytes": 23233,
       "bundlePath": "dist/allanime.mjs",
-      "url": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/allanime.mjs",
+      "url": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/allanime.mjs",
       "mirrors": [
-        "https://cdn.jsdelivr.net/gh/miruru-app/miruru-plugin@main/dist/allanime.mjs",
-        "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/dist/allanime.mjs"
+        "https://cdn.jsdelivr.net/gh/rawsilex/miruru-plugin@main/dist/allanime.mjs",
+        "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/dist/allanime.mjs"
       ],
-      "changelogUrl": "https://raw.githubusercontent.com/miruru-app/miruru-plugin/main/src/plugins/allanime/CHANGELOG.md"
+      "changelogUrl": "https://raw.githubusercontent.com/rawsilex/miruru-plugin/main/src/plugins/allanime/CHANGELOG.md"
     }
   ]
 }

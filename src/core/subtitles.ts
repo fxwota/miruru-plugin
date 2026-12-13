@@ -44,13 +44,20 @@ const LANGUAGE_MAP: Record<string, string> = {
   ru: "ru",
   indonesian: "id",
   ind: "id",
+  ba: "id",
+  "bahasa indonesia": "id",
   id: "id",
   malay: "ms",
+  msa: "ms",
+  may: "ms",
   ms: "ms",
   thai: "th",
+  tha: "th",
   th: "th",
   vietnamese: "vi",
+  vie: "vi",
   vi: "vi",
+  ge: "de",
   turkish: "tr",
   tr: "tr",
   polish: "pl",
@@ -86,11 +93,13 @@ export function normalizeSubtitleLanguage(raw?: string | null): string {
 }
 
 export function inferSubtitleFormat(url: string, hint?: string | null): SubtitleFormat {
-  const combined = `${hint || ""} ${url}`.toLowerCase();
+  const h = (hint || "").trim().toLowerCase();
+  const combined = `${h} ${url}`.toLowerCase();
   const cleanUrl = url.split(/[?#]/)[0]?.toLowerCase() ?? "";
-  if (cleanUrl.endsWith(".ass") || combined.includes("text/x-ass")) return "ass";
-  if (cleanUrl.endsWith(".ssa") || combined.includes("text/x-ssa")) return "ssa";
-  if (cleanUrl.endsWith(".srt") || combined.includes("subrip")) return "srt";
+  if (h === "ass" || cleanUrl.endsWith(".ass") || combined.includes("text/x-ass")) return "ass";
+  if (h === "ssa" || cleanUrl.endsWith(".ssa") || combined.includes("text/x-ssa")) return "ssa";
+  if (h === "srt" || cleanUrl.endsWith(".srt") || combined.includes("subrip")) return "srt";
+  if (h === "vtt" || cleanUrl.endsWith(".vtt") || combined.includes("text/vtt")) return "vtt";
   return "vtt";
 }
 
@@ -123,7 +132,10 @@ export function normalizeSubtitleTrack(input: {
     return null;
   }
 
-  const language = normalizeSubtitleLanguage(input.language || label);
+  let language = normalizeSubtitleLanguage(input.language);
+  if (language === "und") {
+    language = normalizeSubtitleLanguage(label);
+  }
   const format = inferSubtitleFormat(url, input.format || undefined);
   const isForced = input.isForced ?? isForcedSubtitleLabel(label);
 

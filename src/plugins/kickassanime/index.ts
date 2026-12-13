@@ -139,7 +139,7 @@ export default definePlugin({
   apiVersion: 2,
   id: "kickassanime",
   name: "KickAssAnime",
-  version: "2.0.0",
+  version: "2.0.1",
 
   getSettingsSchema(): PluginSettingField[] {
     return [
